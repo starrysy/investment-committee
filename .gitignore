@@ -26,3 +26,7 @@ archive/
 
 # Local OS/editor files
 .DS_Store
+
+# Local agent metadata
+AGENT.md
+.claude/
