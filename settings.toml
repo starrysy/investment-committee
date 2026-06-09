@@ -1,0 +1,303 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# LLM PROVIDER
+# ──────────────────────────────────────────────────────────────────────────────
+
+[llm]
+# Switch between providers by changing this value:
+#   provider = "deepseek"  -> use DeepSeek models + DeepSeek base URL
+#   provider = "openai"    -> use ChatGPT / OpenAI models
+provider = "deepseek"
+
+[llm.providers.openai]
+base_url = ""
+api_key_env = "OPENAI_API_KEY"
+
+[llm.providers.deepseek]
+base_url = "https://api.deepseek.com"
+api_key_env = "DEEPSEEK_API_KEY"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# MODEL ASSIGNMENTS
+# Each key is an agent role; the value is the model name for that provider.
+# Reasoner models (deepseek-reasoner) perform chain-of-thought before answering
+# and are assigned to roles that benefit from deeper reasoning (debate, judging,
+# risk). Chat models are faster and cheaper and are used for structured data
+# extraction and moderation.
+# ──────────────────────────────────────────────────────────────────────────────
+
+[models.deepseek]
+bull = "deepseek-reasoner"
+bear = "deepseek-reasoner"
+quant = "deepseek-chat"
+qual = "deepseek-chat"
+risk = "deepseek-reasoner"
+moderator = "deepseek-chat"
+judge = "deepseek-reasoner"
+fact_checker = "deepseek-chat"
+
+[models.openai]
+bull = "gpt-5.4-mini"
+bear = "gpt-5.4-mini"
+quant = "gpt-4o"
+qual = "gpt-4o"
+risk = "gpt-5.4-mini"
+moderator = "gpt-4o"
+judge = "gpt-5.4"
+fact_checker = "gpt-4.1-mini"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# ANALYST PERSONAS
+# background_file points to a Markdown file that defines the analyst's persona
+# and framing (relative to the project root). Removing background_file causes
+# the analyst to use a generic system prompt with no persona context.
+# The `model` field here is a legacy fallback; active models come from
+# [models.<provider>] above.
+# ──────────────────────────────────────────────────────────────────────────────
+
+[analysts.bull]
+name = "Bull Analyst"
+# Legacy fallback model entry. The active model comes from [models.<provider>].
+model = "deepseek-reasoner"
+# Path to a .md file with the analyst's persona / background (relative to project root)
+background_file = "prompts/bull.md"
+
+[analysts.bear]
+name = "Bear Analyst"
+# Legacy fallback model entry. The active model comes from [models.<provider>].
+model = "deepseek-reasoner"
+# Path to a .md file with the analyst's persona / background (relative to project root)
+background_file = "prompts/bear.md"
+
+[analysts.quant]
+# Legacy fallback model entry.
+model = "deepseek-chat"
+
+[analysts.qual]
+# Legacy fallback model entry.
+model = "deepseek-chat"
+
+[analysts.risk]
+# Persona name for the CRO-style risk reviewer.
+name = "Risk Analyst"
+# Legacy fallback model entry.
+model = "deepseek-reasoner"
+# Path to the Risk Analyst persona file (relative to project root).
+background_file = "prompts/risk.md"
+
+[moderator]
+# Legacy fallback model entry.
+model = "deepseek-chat"
+
+[judge]
+# Legacy fallback model entry.
+model = "deepseek-reasoner"
+
+[fact_checker]
+# Legacy fallback model entry.
+model = "deepseek-chat"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# DEBATE SETTINGS
+# ──────────────────────────────────────────────────────────────────────────────
+
+[debate]
+# Number of rebuttal pairs after the opening statements.
+# Total agent turns = 2 (openings) + max_rounds × 2 (rebuttals).
+# Set to 0 for a single opening round with no rebuttals.
+max_rounds = 1
+# How many prior messages each agent receives as conversation context.
+# Larger values give richer context but increase token cost.
+history_window = 8
+results_dir = "results"
+# Shared background material injected into both analysts' prompts.
+# When a ticker is provided at runtime, this is supplemented with live
+# quant and qual research reports fetched for that ticker.
+# Set to "" to disable shared background entirely.
+common_background_file = "prompts/common.md"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PERSONAL PROFILE
+# Purely informational — passed into the policy summary seen by all agents.
+# These fields do not trigger any hard enforcement logic.
+# ──────────────────────────────────────────────────────────────────────────────
+
+[personal]
+base_currency = "GBP"
+country = "UK"
+account_priority = "ISA > GIA"
+time_horizon = "6-24 months"
+style = "growth with risk control"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PORTFOLIO SCOPE
+# Controls how confident the system is about the completeness of your portfolio
+# picture, which in turn governs whether position-size limit breaches are treated
+# as HARD blocks or SOFT warnings.
+#
+# scope:
+#   "full_portfolio"           — you have declared all holdings and the system
+#                                can rely on weights being accurate.
+#   "declared_positions_only"  — only the positions listed below are known;
+#                                the rest of the portfolio is not captured.
+#   "unknown"                  — no reliable picture of the portfolio.
+#
+# Hardness of position-size checks:
+#   If scope = "full_portfolio" AND total_portfolio_value_known = true, then
+#   breaches of max_single_stock_pct and max_initial_new_position_pct become
+#   HARD blocks (the system forces DO_NOT_BUY).
+#   In every other combination the same limits fire only as SOFT warnings —
+#   the agent is told to use indicative sizing rather than being blocked.
+#
+# If you remove this section entirely, scope defaults to "unknown" and all
+# position-size checks become soft warnings.
+# ──────────────────────────────────────────────────────────────────────────────
+
+[portfolio_scope]
+# "full_portfolio" | "declared_positions_only" | "unknown"
+scope = "declared_positions_only"
+# Whether cash is included in the declared positions (informational only).
+cash_included = false
+# Set to true only when scope = "full_portfolio" and the total GBP value is
+# reliably known. Flipping this to true upgrades position-size limit checks
+# from soft warnings to hard blocks.
+total_portfolio_value_known = false
+base_currency = "GBP"
+# Which brokerage accounts are captured in the positions below (informational).
+accounts_included = ["GIA"]
+
+# ──────────────────────────────────────────────────────────────────────────────
+# EXECUTION CONSTRAINTS  [HARD rules]
+# These settings describe what your broker allows. The policy gate checks them
+# before the Chair makes a final decision:
+#   - If an instrument type is disallowed and the agent recommends it, the gate
+#     forces the action to DO_NOT_BUY.
+#   - If min_order_value_gbp is > 0 and the proposed order is below it, the
+#     gate forces the action to DO_NOT_BUY.
+#
+# Removing any allow_* flag from this section causes it to default to false
+# (disallowed). Removing the whole [execution] section means no instrument or
+# order-size checks are applied — agents will not be restricted by broker rules.
+# ──────────────────────────────────────────────────────────────────────────────
+
+[execution]
+broker = "Trading212"
+# When true, the sizing recommendation is expressed as a notional GBP amount.
+# When false, whole-share-only mode is active: the system checks whether the
+# investor can actually afford at least one full share.
+fractional_shares_allowed = true
+# Hard floor on order size. Any proposed trade below this value is converted
+# to DO_NOT_BUY by the policy gate. Set to 0 to disable the floor check.
+min_order_value_gbp = 1
+# Instrument allow-list. Set any flag to false (or remove it) to disallow that
+# instrument class. The policy gate will block any recommendation that requires
+# a disallowed instrument.
+allow_stocks = true
+allow_etfs = true
+allow_options = false   # calls, puts, option spreads
+allow_cfd = false       # contracts for difference
+allow_leverage = false  # margin / leveraged products
+allow_shorting = false  # short positions
+
+# ──────────────────────────────────────────────────────────────────────────────
+# RISK LIMITS
+# A mix of HARD and SOFT rules depending on portfolio scope (see above).
+#
+# HARD when scope is complete (scope = "full_portfolio" + total_portfolio_value_known = true):
+#   max_single_stock_pct       — no single stock may exceed this portfolio weight.
+#   max_initial_new_position_pct — entry into a new position is capped at this weight.
+#   Both will force DO_NOT_BUY if a proposed position exceeds the limit.
+#
+# SOFT in all other scope configurations (declared_positions_only or unknown):
+#   The same two limits become warnings; the agent is told to use indicative
+#   sizing and the trade is not automatically blocked.
+#
+# Always SOFT / informational (displayed in the policy summary but not
+# programmatically enforced by the gate):
+#   max_sector_semiconductor_pct — aggregate cap on semiconductor names.
+#   max_ai_related_pct           — aggregate cap on AI-beta names.
+#   max_single_trade_loss_gbp    — maximum acceptable loss on a single trade;
+#                                  shown as an active constraint but the gate
+#                                  does not perform the arithmetic check itself.
+#
+# Removing any key causes the system to fall back to its hardcoded default
+# (shown beside each key below), so commenting out a limit does NOT disable it.
+# ──────────────────────────────────────────────────────────────────────────────
+
+[risk_limits]
+max_single_stock_pct = 5.0          # hard (scope-dependent); default 5.0 if missing
+max_initial_new_position_pct = 1.0  # hard (scope-dependent); default 1.0 if missing
+max_sector_semiconductor_pct = 15.0 # soft / informational; default 15.0 if missing
+max_ai_related_pct = 25.0           # soft / informational; default 25.0 if missing
+max_single_trade_loss_gbp = "£100"  # soft / informational; default "£100" if missing
+
+# ──────────────────────────────────────────────────────────────────────────────
+# BEHAVIOUR RULES  [BEHAVIOURAL — cooling-off warnings]
+# These rules generate "triggered warnings" inside the policy gate whenever the
+# recommended action is BUY, STRONG_BUY, or ADD. They do NOT produce a hard
+# block on their own; instead they remind the Chair and analysts to apply
+# extra scrutiny before proceeding.
+#
+# Default when a key is missing: true (the rule fires).
+# To disable a specific rule set it to false — commenting it out is NOT enough,
+# because the code treats a missing key as true.
+# To disable all behavioural warnings at once, remove the [behaviour_rules]
+# section; the gate will then fire no cooling-off warnings.
+#
+# no_chase_after_20pct_1m_run
+#   Warns against chasing a stock that has already rallied ≥ 20% in one month.
+#   Removing or setting to false: no warning is issued on momentum runners.
+#
+# require_earnings_check_before_buying_cyclicals
+#   Warns to verify the earnings outlook before adding a cyclical name.
+#   Removing or setting to false: no earnings-check reminder is issued.
+#
+# prefer_staggered_entries
+#   Warns against deploying the full position in one trade.
+#   Removing or setting to false: no staggered-entry reminder is issued.
+#
+# avoid_buying_if_thesis_depends_only_on_momentum
+#   Warns when the investment case rests solely on price momentum rather than
+#   fundamental or structural catalysts.
+#   Removing or setting to false: no momentum-thesis warning is issued.
+# ──────────────────────────────────────────────────────────────────────────────
+
+[behaviour_rules]
+no_chase_after_20pct_1m_run = true
+require_earnings_check_before_buying_cyclicals = true
+prefer_staggered_entries = true
+avoid_buying_if_thesis_depends_only_on_momentum = true
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PORTFOLIO POSITIONS
+# Declare each holding as a [[portfolio.positions]] table.
+# The system uses these to build the "Current Portfolio Snapshot" section of the
+# policy context shown to all agents. It also checks concentration guardrails
+# (semiconductor count, AI-beta count, USD dominance).
+#
+# If NO positions are declared (leave this file without any [[portfolio.positions]]
+# entries, or ensure none have status = "long" / "short"), the agents debate the
+# ticker without any existing-portfolio context. The policy rules and risk limits
+# still apply, but:
+#   - No portfolio snapshot section is rendered.
+#   - No concentration guardrails fire (e.g. "already carrying 2 semi names").
+#   - Position-weight checks become purely hypothetical because there is no
+#     denominator to compare against.
+#
+# Supported fields:
+#   status        — "none" | "long" | "short"
+#   symbol        — ticker or fund code, e.g. "CNDX"
+#   market_value  — current market value in the chosen currency
+#   currency      — "GBP", "USD", etc.
+#   shares        — optional number of units held
+#   average_cost  — optional cost basis per share
+#   weight_pct    — optional portfolio weight (4 and 0.04 are both accepted as 4%)
+#   notes         — optional free-text context (used for exposure classification)
+# ──────────────────────────────────────────────────────────────────────────────
+
+[[portfolio.positions]]
+# Example (uncomment and fill in to declare a holding):
+status = "long"
+symbol = "MSFT"
+market_value = 870
+currency = "GBP"
+notes = "少量"

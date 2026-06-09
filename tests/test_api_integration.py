@@ -2,10 +2,11 @@ import os
 import unittest
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import APIConnectionError, AuthenticationError, RateLimitError
 
+import config as config_module
 import debate
-from agents import DebateAgent
+from committee.agents import AnalystAgent
 
 load_dotenv()
 
@@ -18,25 +19,30 @@ def require_env(name: str) -> str:
 
 
 class RealAPIIntegrationTests(unittest.TestCase):
-    def test_openai_for_agent_makes_real_api_call(self):
-        openai_client = OpenAI(api_key=require_env("OPENAI_API_KEY"))
-        agent = DebateAgent("ChatGPT", debate.CHATGPT_MODEL, openai_client, "FOR", "测试辩题")
+    def _run_real_call(self, agent: AnalystAgent) -> str:
+        try:
+            return agent.open()
+        except (APIConnectionError, AuthenticationError, RateLimitError) as exc:
+            raise unittest.SkipTest(f"Skipping real API integration test: {exc}") from exc
 
-        reply = agent.open()
+    def test_bull_analyst_makes_real_sdk_call(self):
+        require_env(config_module.ACTIVE_API_KEY_ENV)
+        agent = AnalystAgent(
+            "Bull Analyst", debate.BULL_MODEL_NAME, "BULL", "测试投资议题"
+        )
+
+        reply = self._run_real_call(agent)
 
         self.assertIsInstance(reply, str)
         self.assertTrue(reply.strip())
 
-    def test_deepseek_against_agent_makes_real_api_call(self):
-        deepseek_client = OpenAI(
-            api_key=require_env("DEEPSEEK_API_KEY"),
-            base_url="https://api.deepseek.com",
-        )
-        agent = DebateAgent(
-            "DeepSeek", debate.DEEPSEEK_MODEL, deepseek_client, "AGAINST", "测试辩题"
+    def test_bear_analyst_makes_real_sdk_call(self):
+        require_env(config_module.ACTIVE_API_KEY_ENV)
+        agent = AnalystAgent(
+            "Bear Analyst", debate.BEAR_MODEL_NAME, "BEAR", "测试投资议题"
         )
 
-        reply = agent.open()
+        reply = self._run_real_call(agent)
 
         self.assertIsInstance(reply, str)
         self.assertTrue(reply.strip())

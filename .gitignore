@@ -1,16 +1,28 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
+*.pyc
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # Virtual environments
-.venv
+.venv/
 
-# Debate results
+# Generated outputs
 results/
+archive/
 
 # Environment variables
 .env
+.env.*
+!.env.example
+
+# Local OS/editor files
+.DS_Store

@@ -8,7 +8,14 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from committee.evidence import EvidenceBundle, FundamentalEvidence, ResolvedAsset, make_evidence_item
+from committee.evidence import (
+    EvidenceBundle,
+    FundamentalEvidence,
+    ResolvedAsset,
+    make_evidence_item,
+    summarize_fundamental_source_quality,
+)
+from committee.asset_routing import resolve_asset_routing, resolve_tradable_proxy_resolution
 from committee.market_metadata import resolve_market_metadata
 from committee.tools import calculations as ind
 from committee.tools.market_data import normalize_history_frame
@@ -69,11 +76,12 @@ class QuantReporter:
         self._precompute()
 
     def _asset(self) -> ResolvedAsset:
+        routing = resolve_asset_routing(self.ticker, self.info)
         return ResolvedAsset(
             ticker=self.ticker,
             display_name=str(_safe(self.info, "longName", _safe(self.info, "shortName", self.ticker))),
-            asset_type=self.market.market_template,
-            asset_templates=self.market.template_list(),
+            asset_type=routing.primary_template,
+            asset_templates=routing.asset_templates,
             exchange=str(_safe(self.info, "exchange", "")),
             currency=self.market.reporting_currency,
             country=str(_safe(self.info, "country", "")),
@@ -99,6 +107,45 @@ class QuantReporter:
     def _percent(self, value: Any, decimals: int = 2, *, metric_name: str = "percent") -> str:
         return self.units.percent(value, decimals=decimals, metric_name=metric_name).display_value
 
+    def _normalized_display(self, metric: Any) -> str:
+        display_value = getattr(metric, "display_value", None)
+        if display_value is None:
+            return str(metric)
+        if str(display_value) == "Invalid":
+            return "Invalid"
+        return str(display_value)
+
+    @staticmethod
+    def _format_period_context(metric: Any) -> str:
+        source_periods = getattr(metric, "source_periods", None)
+        periods = []
+        if isinstance(source_periods, list):
+            periods = [str(period) for period in source_periods if period]
+        if not periods:
+            period = getattr(metric, "period", None)
+            if period:
+                periods = [str(period)]
+        if len(set(periods)) <= 1:
+            return ""
+
+        unique_periods: list[str] = []
+        for period in periods:
+            if period not in unique_periods:
+                unique_periods.append(period)
+        if len(unique_periods) == 1:
+            return f" ({unique_periods[0]})"
+        return f" (Periods: {', '.join(unique_periods)})"
+
+    def _dividend_yield(self, value: Any, decimals: int = 2) -> str:
+        metric = self.units.dividend_yield(value, decimals=decimals)
+        if metric.normalized_value is None:
+            return metric.display_value
+        if metric.normalized_value > 25:
+            return "Invalid"
+        if metric.normalized_value > 15:
+            return f"Suspect ({metric.display_value})"
+        return metric.display_value
+
     def _pe(self, value: Any, eps: Any = None, decimals: int = 1) -> str:
         return self.units.ratio(
             value,
@@ -107,6 +154,75 @@ class QuantReporter:
             negative_reference=eps,
             negative_display="N/A (negative EPS)",
         ).display_value
+
+    @staticmethod
+    def _source_types(*types: str | None) -> list[str]:
+        seen: list[str] = []
+        for source_type in types:
+            if not source_type:
+                continue
+            if source_type not in seen:
+                seen.append(source_type)
+        return seen
+
+    @staticmethod
+    def _periods(*periods: str | None) -> list[str]:
+        return [period for period in periods if period]
+
+    def _index_market_data_quality_checks(self) -> list[str]:
+        if not self.market.has_template("index"):
+            return []
+
+        warnings: list[str] = []
+        current = self._numeric_value(_safe(self.info, "currentPrice", None))
+        low = self._numeric_value(_safe(self.info, "fiftyTwoWeekLow", None))
+        high = self._numeric_value(_safe(self.info, "fiftyTwoWeekHigh", None))
+
+        if low is not None and low <= 0:
+            warnings.append("52-week low is zero or negative, so the low watermark is unreliable.")
+        if high is not None and current is not None and high < current:
+            warnings.append("52-week high is below the current price, so the market snapshot is suspicious.")
+        if low is not None and high is not None and low > high:
+            warnings.append("52-week low is above 52-week high, so the range metadata is inconsistent.")
+        if current is not None and low is not None and current < low:
+            warnings.append("Current price is below the reported 52-week low, so the range metadata is unreliable.")
+        if current is not None and high is not None and current > high:
+            warnings.append("Current price is above the reported 52-week high, so the range metadata is unreliable.")
+
+        volume = self._volume_series()
+        if volume is None:
+            warnings.append("Volume data is unavailable or all zero, so technical analysis is price-only.")
+        return warnings
+
+    def _volume_series(self) -> pd.Series | None:
+        if "Volume" not in self.hist.columns:
+            return None
+        volume = pd.to_numeric(self.hist["Volume"], errors="coerce")
+        if volume.dropna().empty:
+            return None
+        if (volume.fillna(0) <= 0).all():
+            return None
+        return volume
+
+    def _index_52week_display(self, key: str, value: Any) -> str:
+        if not self.market.has_template("index"):
+            return self._price(value)
+
+        numeric = self._numeric_value(value)
+        if numeric is None or numeric <= 0:
+            return "Unreliable"
+
+        current = self._numeric_value(_safe(self.info, "currentPrice", None))
+        if key == "high" and current is not None and numeric < current:
+            return "Unreliable"
+        if key == "low" and current is not None and numeric > current:
+            return "Unreliable"
+        return self._price(value)
+
+    def _price_history_title(self) -> str:
+        if self._volume_series() is None:
+            return "Price History & Moving Averages (Price-only)"
+        return "Price History & Moving Averages"
 
     # ── pre-computation ───────────────────────────────────────────────────────
 
@@ -150,8 +266,9 @@ class QuantReporter:
         sector = _safe(self.info, "sector", "")
         industry = _safe(self.info, "industry", "")
         meta = f"{sector} · {industry}" if sector else ""
+        report_kind = "Index" if self.market.has_template("index") else "Stock"
         return (
-            f"# {self.ticker} — Quantitative Stock Report\n\n"
+            f"# {self.ticker} — Quantitative {report_kind} Report\n\n"
             f"> *{name}{(' | ' + meta) if meta else ''}*\n\n"
             f"{self.market.metadata_line()}\n\n"
             f"**Data range:** {_d(h.index[0])} → {_d(h.index[-1])} "
@@ -167,22 +284,32 @@ class QuantReporter:
         rows = [
             ["Current Price",      self._price(_safe(i, 'currentPrice', close))],
             ["Market Cap",         self._money_large(_safe(i, 'marketCap', None), metric_name="market_cap", allow_negative=False)],
-            ["52-Week High",       self._price(_safe(i, 'fiftyTwoWeekHigh'))],
-            ["52-Week Low",        self._price(_safe(i, 'fiftyTwoWeekLow'))],
+            ["52-Week High",       self._index_52week_display("high", _safe(i, 'fiftyTwoWeekHigh'))],
+            ["52-Week Low",        self._index_52week_display("low", _safe(i, 'fiftyTwoWeekLow'))],
             ["P/E Ratio (TTM)",    self._pe(_safe(i, 'trailingPE', float('nan')), _safe(i, 'trailingEps', None)) if pd.notna(_safe(i,'trailingPE',float('nan'))) else "N/A"],
             ["Forward P/E",        self._pe(_safe(i, 'forwardPE', float('nan')), _safe(i, 'forwardEps', None)) if pd.notna(_safe(i,'forwardPE',float('nan'))) else "N/A"],
             ["Forward EPS",        self.units.eps(forward_eps).display_value if pd.notna(forward_eps) else "N/A"],
             ["EPS (TTM)",          self.units.eps(_safe(i, 'trailingEps', float('nan'))).display_value if pd.notna(_safe(i, 'trailingEps', float('nan'))) else "N/A"],
             ["Revenue (TTM)",      self.units.revenue(_safe(i, 'totalRevenue', None)).display_value],
-            ["Profit Margin",      self.units.profit_margin(_safe(i, 'profitMargins', None)).display_value],
+            ["Profit Margin (snapshot)",      self._normalized_display(self.units.profit_margin(_safe(i, 'profitMargins', None)))],
             ["Beta (vs S&P 500)",  self.units.unitless(_safe(i,'beta',float('nan')), decimals=2, metric_name="beta").display_value if pd.notna(_safe(i,'beta',float('nan'))) else "N/A"],
-            ["Dividend Yield",     self._percent(_safe(i, 'dividendYield', None), metric_name="dividend_yield")],
+            ["Dividend Yield (snapshot)",     self._dividend_yield(_safe(i, 'dividendYield', None))],
             ["Analyst Target",     f"{self.units.analyst_target(target).display_value} ({_pct(upside)} upside)" if target else "N/A"],
         ]
         return _section("1", "Key Metrics Snapshot", _table(["Metric", "Value"], rows))
 
     def _fundamental_metric_preview(self, metric: Any) -> str:
+        validation_status = getattr(metric, "validation_status", "valid")
+        period_context = self._format_period_context(metric)
+        if validation_status == "invalid":
+            return f"Invalid{period_context}"
         value = getattr(metric, "value", None)
+        display_value = getattr(value, "display_value", None)
+        if display_value is not None:
+            preview = str(display_value)
+            if validation_status != "valid":
+                return f"{preview}{period_context}"
+            return preview
         if isinstance(value, list):
             if not value:
                 return "Empty"
@@ -201,11 +328,79 @@ class QuantReporter:
         if isinstance(value, dict):
             keys = list(value.keys())
             if keys:
-                return f"{len(keys)} items: {', '.join(str(k) for k in keys[:3])}"
+                preview = f"{len(keys)} items: {', '.join(str(k) for k in keys[:3])}"
+                if validation_status != "valid":
+                    return f"{preview}{period_context}"
+                return preview
             return "Empty"
-        return str(value)
+        preview = str(value)
+        if validation_status != "valid":
+            return f"{preview}{period_context}"
+        return preview
+
+    @staticmethod
+    def _titleize_category(category: Any) -> str:
+        return str(category).replace("_", " ").strip().title()
+
+    def _fundamental_metric_status(self, metric: Any) -> str:
+        validation_status = str(getattr(metric, "validation_status", "valid") or "valid")
+        if validation_status == "valid":
+            return "Valid"
+
+        category = getattr(metric, "diagnostic_category", None)
+        reason = getattr(metric, "diagnostic_reason", None)
+        warning = None
+        warnings = getattr(metric, "warnings", None)
+        if isinstance(warnings, list) and warnings:
+            warning = str(warnings[0]).rstrip(".")
+
+        parts: list[str] = [validation_status.title()]
+        if category and reason:
+            parts.append(f"{self._titleize_category(category)}: {reason}")
+        elif category:
+            parts.append(self._titleize_category(category))
+        elif reason:
+            parts.append(str(reason))
+        elif warning:
+            parts.append(warning)
+        else:
+            parts.append("unknown")
+        return " — ".join(parts[:2])
 
     def _fundamental_evidence_summary(self) -> str:
+        if self.market.has_template("index"):
+            close = self.hist["Close"].iloc[-1]
+            start = self.hist["Close"].iloc[0]
+            ret2y = (close / start - 1) * 100 if start else float("nan")
+            target = _safe(self.info, "targetMeanPrice")
+            pe = _safe(self.info, "trailingPE", float("nan"))
+            fpe = _safe(self.info, "forwardPE", float("nan"))
+            beta = _safe(self.info, "beta", float("nan"))
+            proxy_resolution = resolve_tradable_proxy_resolution(self.ticker, self.info)
+            quality_warnings = self._index_market_data_quality_checks()
+            rows = [
+                ["Price trend", f"{self._price(start)} → {self._price(close)}", "Use chart/returns stack"],
+                ["2Y return", _pct(ret2y) if pd.notna(ret2y) else "N/A", "Benchmark momentum"],
+                ["Valuation proxy", "Available" if pd.notna(pe) or pd.notna(fpe) or target else "Unavailable", "Use ETF/market proxy if needed"],
+                ["Sector exposure", "Not applicable at index level", "Read from benchmark constituents, not company filings"],
+                ["Macro sensitivity", self.units.unitless(beta, decimals=2, metric_name="beta").display_value if pd.notna(beta) else "N/A", "Use CAPM / correlation vs broad market"],
+                ["Tradable proxy options", ", ".join(proxy_resolution.tradable_proxy_options) or "Unavailable", proxy_resolution.note or "Execution target should be a tradable ETF proxy"],
+            ]
+            body_parts = [
+                "Index and benchmark coverage should be read as a market series, not a company dossier.",
+                proxy_resolution.note,
+            ]
+            if quality_warnings:
+                body_parts.append(
+                    _sub(
+                        "Market Data Quality",
+                        "\n".join(f"- {warning}" for warning in quality_warnings),
+                    )
+                )
+            body_parts.append(_sub("Benchmark Focus", _table(["Focus", "Current status", "Interpretation"], rows)))
+            body = "\n\n".join(part for part in body_parts if part)
+            return _section("0", "Index / Benchmark Lens", body)
+
         bundle = self.build_evidence_bundle()
         fundamental = bundle.fundamental
         if fundamental is None:
@@ -227,22 +422,47 @@ class QuantReporter:
             ("Segment margin", "segment_margin"),
         ]
 
+        source_quality = summarize_fundamental_source_quality(fundamental) or {}
         rows = []
         for label, key in key_metrics:
             metric = fundamental.metrics.get(key)
             if metric is None:
-                rows.append([label, "Missing", "Missing"])
+                rows.append([label, "Missing", "Missing", "Missing"])
                 continue
-            rows.append([label, self._fundamental_metric_preview(metric), metric.source_name])
+            rows.append(
+                [
+                    label,
+                    self._fundamental_metric_preview(metric),
+                    self._fundamental_metric_status(metric),
+                    metric.source_name,
+                ]
+            )
 
         missing = ", ".join(fundamental.missing_fundamental_drivers) or "None"
         status = "Yes" if fundamental.decisive_claims_allowed else "No"
+        warning = source_quality.get("warning")
+        source_mix = source_quality.get("source_mix", "N/A")
+        primary_share = float(source_quality.get("primary_share", 0.0))
+        action_strength_cap = str(source_quality.get("action_strength_cap", "normal")).replace("_", " ").title()
         body = (
             f"**Fundamental completeness:** {fundamental.fundamental_completeness_score:.0%}\n\n"
             f"**Decisive claims allowed:** {status}\n\n"
             f"**Missing drivers:** {missing}\n\n"
-            + _sub("Core Drivers", _table(["Driver", "Preview", "Source"], rows))
+            f"**Primary source share:** {primary_share:.0%}\n\n"
+            f"**Source mix:** {source_mix}\n\n"
+            f"**Action strength cap:** {action_strength_cap}\n\n"
         )
+        if warning:
+            body += _sub(
+                "Source-Quality Caution",
+                (
+                    f"{warning}\n\n"
+                    "Interpretation rule: when a report relies mostly on secondary or computed data, "
+                    "treat completeness, confidence, and final action strength as capped until more primary disclosure is available."
+                ),
+            )
+            body += "\n\n"
+        body += _sub("Core Drivers", _table(["Driver", "Preview", "Status / Root cause", "Source"], rows))
         return _section("0", "Fundamental Evidence Summary", body)
 
     def _valuation_context(self) -> str:
@@ -254,15 +474,21 @@ class QuantReporter:
         fpe = _safe(i, "forwardPE", float("nan"))
         forward_eps = _safe(i, "forwardEps", float("nan"))
 
+        asset_subtype = str(self.market.market_template or "").lower()
         cyclical_semis = (
             any(key in industry for key in ("semiconductor", "memory", "dram", "nand"))
             or ("technology" in sector and "semi" in industry)
         )
+        accelerator_platform = asset_subtype == "semiconductor_ai_accelerator_platform"
 
         lines = [
             "**Source provenance:** key snapshot numbers (price, market cap, P/E, forward P/E, EPS, margin, dividend yield) are generated from the yfinance snapshot used by this report.",
             "**Interpretation rule:** a low forward P/E is only meaningful if the earnings embedded in it are robust; in cyclicals, it can be a mechanical artefact of peak or trough earnings.",
         ]
+        if self.market.has_template("index"):
+            lines.append(
+                "**Index lens:** read this as a benchmark series. Company fundamentals are not the decision frame; sector mix, macro sensitivity, and tradable proxy choice matter more than issuer-level disclosure."
+            )
         if pd.notna(forward_eps):
             lines.append(
                 f"**Forward EPS snapshot:** yfinance reports forward EPS of {self.units.eps(forward_eps).display_value} at a current price of {self._price(close)}; that is the raw input behind the forward P/E, not proof that earnings will actually print at that level."
@@ -271,15 +497,19 @@ class QuantReporter:
             lines.append(
                 f"**TTM vs forward gap:** TTM P/E ({pe:.1f}x) vs forward P/E ({fpe:.1f}x) is wide enough to demand a cycle check, a margin bridge, and a sensitivity check before anyone calls the stock cheap."
             )
-        if cyclical_semis:
+        if accelerator_platform:
             lines.append(
-                "**Cycle caution:** for DRAM/NAND / HBM names, the report should be read against pricing, mix, inventory digestion, capex discipline, customer concentration, and peer supply response. Snapshot profitability alone does not establish durability."
+                "**Cycle caution:** accelerator-platform names should be read against GPU supply, product mix, software attach, customer concentration, capex discipline, and peer response. Snapshot profitability alone does not establish durability."
             )
-        if cyclical_semis and pd.notna(fpe) and fpe > 0:
+        elif cyclical_semis:
+            lines.append(
+                "**Cycle caution:** for memory-cycle names, the report should be read against pricing, mix, inventory digestion, capex discipline, customer concentration, and peer supply response. Snapshot profitability alone does not establish durability."
+            )
+        if (accelerator_platform or cyclical_semis) and pd.notna(fpe) and fpe > 0:
             scenario_rows = [
                 ["Bear", "EPS -20%", f"{(fpe / 0.8):.1f}x", "Earnings disappoint / cycle normalises"],
                 ["Base", "EPS flat", f"{fpe:.1f}x", "Consensus-like continuation"],
-                ["Bull", "EPS +20%", f"{(fpe / 1.2):.1f}x", "HBM / pricing / mix surprise"],
+                ["Bull", "EPS +20%", f"{(fpe / 1.2):.1f}x", "Supply / pricing / mix surprise"],
             ]
             lines.append(
                 "\n\n"
@@ -319,6 +549,7 @@ class QuantReporter:
             h["Close"].iloc[-1], h["MA20"].iloc[-1],
             h["MA50"].iloc[-1], h["MA200"].iloc[-1],
         )
+        volume = self._volume_series()
         if close > ma20 > ma50 > ma200:
             trend = "**BULLISH STACK** — Close > MA20 > MA50 > MA200"
         elif close < ma20 < ma50 < ma200:
@@ -330,10 +561,11 @@ class QuantReporter:
         else:
             trend = "Mixed — moving averages not aligned"
 
-        vol_20 = h["Volume"].tail(20).mean()
-        vol_last = h["Volume"].iloc[-1]
+        vol_20 = volume.tail(20).mean() if volume is not None else None
+        vol_last = volume.iloc[-1] if volume is not None else None
 
-        recent = h[["Close", "MA20", "MA50", "MA200", "Volume"]].tail(10)
+        recent_cols = ["Close", "MA20", "MA50", "MA200"] + (["Volume"] if "Volume" in h.columns else [])
+        recent = h[recent_cols].tail(10)
         rows = [
             [
                 _d(dt),
@@ -341,18 +573,24 @@ class QuantReporter:
                 self._price(r["MA20"]) if pd.notna(r["MA20"]) else "—",
                 self._price(r["MA50"]) if pd.notna(r["MA50"]) else "—",
                 self._price(r["MA200"]) if pd.notna(r["MA200"]) else "—",
-                f"{r['Volume']/1e6:.1f}M",
+                f"{r['Volume']/1e6:.1f}M" if volume is not None and "Volume" in r.index and pd.notna(r["Volume"]) else "N/A",
             ]
             for dt, r in recent.iterrows()
         ]
+        price_only_note = "**Technical label:** price-only analysis\n\n" if volume is None else ""
         body = (
-            f"**Trend:** {trend}\n\n"
-            f"**Levels:** Close {self._price(close)} | MA20 {self._price(ma20)} | MA50 {self._price(ma50)} | MA200 {self._price(ma200)}\n\n"
-            f"**Volume:** 20-day avg {vol_20/1e6:.1f}M | Last {vol_last/1e6:.1f}M "
-            f"({'above' if vol_last > vol_20 else 'below'} average)\n\n"
+            price_only_note
+            + f"**Trend:** {trend}\n\n"
+            + f"**Levels:** Close {self._price(close)} | MA20 {self._price(ma20)} | MA50 {self._price(ma50)} | MA200 {self._price(ma200)}\n\n"
+            + (
+                f"**Volume:** 20-day avg {vol_20/1e6:.1f}M | Last {vol_last/1e6:.1f}M "
+                f"({'above' if vol_last > vol_20 else 'below'} average)\n\n"
+                if volume is not None and vol_20 is not None and vol_last is not None
+                else "**Volume:** Unavailable\n\n"
+            )
             + _sub("Recent 10 Trading Days", _table(["Date","Close","MA20","MA50","MA200","Volume"], rows))
         )
-        return _section("2", "Price History & Moving Averages", body)
+        return _section("2", self._price_history_title(), body)
 
     def _returns(self) -> str:
         close = self.hist["Close"]
@@ -493,7 +731,7 @@ class QuantReporter:
                 f"{b}{peer_units.market_cap(_safe(info,'marketCap',None)).display_value}{b}",
                 f"{b}{peer_units.valuation_multiple(pe, negative_reference=eps).display_value}{b}" if pd.notna(pe) else f"{b}N/A{b}",
                 f"{b}{peer_units.revenue(_safe(info,'totalRevenue',None)).display_value}{b}",
-                f"{b}{peer_units.profit_margin(_safe(info,'profitMargins',None)).display_value}{b}",
+                f"{b}{self._normalized_display(peer_units.profit_margin(_safe(info,'profitMargins',None)))}{b}",
                 f"{b}{peer_units.unitless(beta, decimals=2, metric_name='beta').display_value}{b}" if pd.notna(beta) else f"{b}N/A{b}",
             ])
         parts.append(_sub(
@@ -608,23 +846,30 @@ class QuantReporter:
         else:
             parts.append(_sub("8e. CAPM Regression", "_CAPM not computed (SPY data unavailable or ticker is SPY)._"))
 
+        if self.market.has_template("index") and self._volume_series() is None:
+            parts.append(_sub("Index Technical Note", "Technical analysis is price-only because volume data is unavailable or all zero."))
+
         return _section("8", "Statistical & Time Series Analysis", "\n\n".join(parts))
 
     def _candlestick(self) -> str:
-        recent = self.hist[["Open", "High", "Low", "Close", "Volume"]].tail(10)
+        recent_cols = ["Open", "High", "Low", "Close"] + (["Volume"] if "Volume" in self.hist.columns else [])
+        recent = self.hist[recent_cols].tail(10)
+        volume = self._volume_series()
+        price_only = volume is None
         rows = [
             [
                 _d(dt),
                 self._price(r['Open']), self._price(r['High']),
                 self._price(r['Low']),  self._price(r['Close']),
-                f"{r['Volume']/1e6:.1f}M",
+                f"{r['Volume']/1e6:.1f}M" if volume is not None and "Volume" in r.index and pd.notna(r["Volume"]) else "N/A",
                 "↑" if r["Close"] >= r["Open"] else "↓",
                 self._money(abs(r['Close']-r['Open'])),
             ]
             for dt, r in recent.iterrows()
         ]
+        title = "Candlestick — Recent 10 Sessions (Price-only)" if price_only else "Candlestick — Recent 10 Sessions"
         return _section(
-            "9", "Candlestick — Recent 10 Sessions",
+            "9", title,
             _table(["Date","Open","High","Low","Close","Volume","Dir","Body"], rows)
         )
 
@@ -918,6 +1163,9 @@ class QuantReporter:
 
         bull_md = "\n".join(f"- {b}" for b in bulls) or "- No strong bullish signals at current levels."
         bear_md = "\n".join(f"- {b}" for b in bears) or "- No strong bearish signals at current levels."
+        price_only_note = ""
+        if self.market.has_template("index") and self._volume_series() is None:
+            price_only_note = "\n\nTechnical interpretation is price-only because volume data is unavailable or all zero."
 
         body = (
             _sub("Signal Dashboard",
@@ -937,6 +1185,7 @@ class QuantReporter:
               f"across {n} indicators\n"
               f">\n"
               f"> *Algorithmic summary only — not financial advice.*"
+              f"{price_only_note}"
         )
         return _section("14", "Investment Summary", body)
 
@@ -944,17 +1193,29 @@ class QuantReporter:
         if fundamental is None:
             return _section("1a", "Fundamental Evidence Summary", "_No fundamental evidence bundle was available._")
 
-        source_types = sorted({metric.source_type for metric in fundamental.metrics.values()})
+        source_quality = summarize_fundamental_source_quality(fundamental) or {}
         rows = [
             ["Completeness score", f"{fundamental.completeness_score:.2f}"],
             ["Decisive claims allowed", "Yes" if fundamental.decisive_claims_allowed else "No"],
-            ["Primary source mix", ", ".join(source_types) if source_types else "N/A"],
+            ["Primary source share", f"{float(source_quality.get('primary_share', 0.0)):.2f}"],
+            ["Source mix", source_quality.get("source_mix", "N/A")],
+            ["Action strength cap", str(source_quality.get("action_strength_cap", "normal")).replace("_", " ").title()],
         ]
         body = _table(["Measure", "Value"], rows)
         covered = ", ".join(metric.name for metric in fundamental.metrics.values()) or "_No fundamental drivers were extracted._"
         body += "\n\n" + _sub("Covered Drivers", covered)
         if fundamental.missing_drivers:
             body += "\n\n" + _sub("Missing Drivers", ", ".join(fundamental.missing_drivers))
+        warning = source_quality.get("warning")
+        if warning:
+            body += "\n\n" + _sub(
+                "Source-Quality Caution",
+                (
+                    f"{warning}\n\n"
+                    "Interpretation rule: when a report relies mostly on secondary or computed data, "
+                    "treat completeness, confidence, and final action strength as capped until more primary disclosure is available."
+                ),
+            )
         return _section("1a", "Fundamental Evidence Summary", body)
 
     @staticmethod
@@ -1067,21 +1328,9 @@ class QuantReporter:
 
         fundamental: dict[str, Any] = {}
         as_of = None
-        income_source_name = (
-            f"{income_source_prefix} financial statements"
-            if income_source_prefix != "yfinance"
-            else "yfinance financial statements"
-        )
-        balance_source_name = (
-            f"{balance_source_prefix} balance sheet"
-            if balance_source_prefix != "yfinance"
-            else "yfinance balance sheet"
-        )
-        cashflow_source_name = (
-            f"{cashflow_source_prefix} cash flow statement"
-            if cashflow_source_prefix != "yfinance"
-            else "yfinance cash flow statement"
-        )
+        income_source_name = income_source_prefix
+        balance_source_name = balance_source_prefix
+        cashflow_source_name = cashflow_source_prefix
 
         revenue_history = self._statement_history(income_frame, ("total revenue", "revenue"), limit=4)
         if not revenue_history:
@@ -1102,13 +1351,24 @@ class QuantReporter:
             if growth is None:
                 growth = self._numeric_value(_safe(self.info, "revenueGrowth", _safe(self.info, "revenueGrowthPct", None)))
             if growth is not None:
+                growth_source_name = f"computed from {income_source_name}"
                 fundamental["revenue_growth"] = make_evidence_item(
                     "revenue_growth",
                     growth,
-                    "computed",
+                    growth_source_name,
                     "computed",
                     confidence=0.88,
                     as_of=as_of,
+                    formula="revenue_growth = (current_revenue - previous_revenue) / abs(previous_revenue)",
+                    raw_inputs={
+                        "current_revenue": self._numeric_value(revenue_history[0].get("value")),
+                        "previous_revenue": self._numeric_value(revenue_history[1].get("value")) if len(revenue_history) > 1 else None,
+                    },
+                    source_periods=self._periods(
+                        str(revenue_history[0].get("period")) if revenue_history[0].get("period") else None,
+                        str(revenue_history[1].get("period")) if len(revenue_history) > 1 and revenue_history[1].get("period") else None,
+                    ),
+                    source_types=self._source_types(income_source_type),
                 )
 
         eps_history = self._statement_history(income_frame, ("diluted eps", "eps"), limit=4)
@@ -1120,8 +1380,8 @@ class QuantReporter:
             fundamental["eps_history"] = make_evidence_item(
                 "eps_history",
                 eps_history,
-                "yfinance",
-                "yfinance",
+                income_source_name,
+                income_source_type,
                 confidence=0.9,
                 as_of=eps_history[0]["period"],
             )
@@ -1142,6 +1402,10 @@ class QuantReporter:
                     "computed",
                     confidence=0.88,
                     as_of=gross_profit[1] or revenue[1],
+                    formula="gross_margin = gross_profit / revenue",
+                    raw_inputs={"gross_profit": gross_profit[0], "revenue": revenue[0]},
+                    source_periods=self._periods(gross_profit[1], revenue[1]),
+                    source_types=self._source_types(income_source_type),
                 )
             if operating_income[0] is not None:
                 fundamental["operating_margin"] = make_evidence_item(
@@ -1151,6 +1415,10 @@ class QuantReporter:
                     "computed",
                     confidence=0.88,
                     as_of=operating_income[1] or revenue[1],
+                    formula="operating_margin = operating_income / revenue",
+                    raw_inputs={"operating_income": operating_income[0], "revenue": revenue[0]},
+                    source_periods=self._periods(operating_income[1], revenue[1]),
+                    source_types=self._source_types(income_source_type),
                 )
             if net_income[0] is not None:
                 fundamental["net_margin"] = make_evidence_item(
@@ -1160,6 +1428,10 @@ class QuantReporter:
                     "computed",
                     confidence=0.88,
                     as_of=net_income[1] or revenue[1],
+                    formula="net_margin = net_income / revenue",
+                    raw_inputs={"net_income": net_income[0], "revenue": revenue[0]},
+                    source_periods=self._periods(net_income[1], revenue[1]),
+                    source_types=self._source_types(income_source_type),
                 )
 
         operating_cashflow = self._pick_period_value(
@@ -1173,8 +1445,8 @@ class QuantReporter:
             fundamental["capex"] = make_evidence_item(
                 "capex",
                 capex[0],
-                "yfinance",
-                "yfinance",
+                cashflow_source_name,
+                cashflow_source_type,
                 confidence=0.88,
                 as_of=capex[1],
             )
@@ -1187,6 +1459,13 @@ class QuantReporter:
                 "computed",
                 confidence=0.88,
                 as_of=operating_cashflow[1] or capex[1],
+                formula="free_cash_flow = operating_cash_flow + capex",
+                raw_inputs={
+                    "operating_cash_flow": operating_cashflow[0],
+                    "capex": capex[0],
+                },
+                source_periods=self._periods(operating_cashflow[1], capex[1]),
+                source_types=self._source_types(cashflow_source_type),
             )
 
         cash_value = self._pick_period_value(
@@ -1219,8 +1498,8 @@ class QuantReporter:
             fundamental["cash_and_debt"] = make_evidence_item(
                 "cash_and_debt",
                 cash_and_debt,
-                "yfinance",
-                "yfinance",
+                balance_source_name,
+                balance_source_type,
                 confidence=0.88,
                 as_of=cash_value[1] or debt_value[1],
             )
@@ -1245,8 +1524,8 @@ class QuantReporter:
             fundamental["share_count"] = make_evidence_item(
                 "share_count",
                 share_history,
-                "yfinance",
-                "yfinance",
+                income_source_name,
+                income_source_type,
                 confidence=0.87,
                 as_of=share_history[0]["period"],
             )
@@ -1271,6 +1550,16 @@ class QuantReporter:
                         "computed",
                         confidence=0.86,
                         as_of=share_history[0]["period"],
+                        formula="share_dilution = (current_shares - previous_shares) / abs(previous_shares)",
+                        raw_inputs={
+                            "current_shares": current,
+                            "previous_shares": previous,
+                        },
+                        source_periods=self._periods(
+                            str(share_history[0].get("period")) if share_history[0].get("period") else None,
+                            str(share_history[1].get("period")) if share_history[1].get("period") else None,
+                        ),
+                        source_types=self._source_types(income_source_type),
                     )
             elif len(share_history) >= 2:
                 share_dilution = self._growth_from_history(share_history)
@@ -1282,6 +1571,16 @@ class QuantReporter:
                         "computed",
                         confidence=0.86,
                         as_of=share_history[0]["period"],
+                        formula="share_dilution = (current_shares - previous_shares) / abs(previous_shares)",
+                        raw_inputs={
+                            "current_shares": self._numeric_value(share_history[0].get("value")),
+                            "previous_shares": self._numeric_value(share_history[1].get("value")),
+                        },
+                        source_periods=self._periods(
+                            str(share_history[0].get("period")) if share_history[0].get("period") else None,
+                            str(share_history[1].get("period")) if share_history[1].get("period") else None,
+                        ),
+                        source_types=self._source_types(income_source_type),
                     )
 
         inventory_history = self._statement_history(
@@ -1297,8 +1596,8 @@ class QuantReporter:
             fundamental["inventory"] = make_evidence_item(
                 "inventory",
                 inventory_history[0]["value"],
-                "yfinance",
-                "yfinance",
+                balance_source_name,
+                balance_source_type,
                 confidence=0.88,
                 as_of=inventory_history[0]["period"],
             )
@@ -1360,6 +1659,7 @@ class QuantReporter:
         current_price = _safe(i, "currentPrice", close)
         target = _safe(i, "targetMeanPrice")
         forward_eps = _safe(i, "forwardEps", float("nan"))
+        proxy_resolution = resolve_tradable_proxy_resolution(self.ticker, self.info) if self.market.has_template("index") else None
 
         quant: dict[str, Any] = {}
         quant["current_price"] = make_evidence_item(
@@ -1480,6 +1780,17 @@ class QuantReporter:
                 "rows": int(len(self.hist)),
             },
             "peer_count": len(self.peer_data or {}),
+            "proxy_resolution": (
+                {
+                    "analysis_target": proxy_resolution.analysis_target,
+                    "execution_target": proxy_resolution.execution_target,
+                    "tradable_proxy_options": list(proxy_resolution.tradable_proxy_options),
+                    "requires_proxy": proxy_resolution.requires_proxy,
+                    "note": proxy_resolution.note,
+                }
+                if proxy_resolution is not None
+                else None
+            ),
         }
 
         return EvidenceBundle(

@@ -1,14 +1,31 @@
 [project]
-name = "debating-agents"
+name = "investment-committee"
 version = "0.1.0"
-description = "Two LLMs debate a topic, judged by a third"
+description = "Bull and bear analyst agents discuss an investment topic"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "openai>=1.0.0",
+    "openai-agents>=0.17.4",
     "python-dotenv>=1.0.0",
     "rich>=13.0.0",
+    # data / analysis
+    "yfinance>=0.2.0",
+    "pandas>=2.0.0",
+    "numpy>=1.26.0",
+    "scipy>=1.12.0",
+    "statsmodels>=0.14.0",
+    # qualitative data (SEC EDGAR scraping)
+    "requests>=2.31.0",
+    "beautifulsoup4>=4.12.0",
+    "lxml>=5.0.0",
+    "pypdf>=5.0.0",
 ]
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+]
