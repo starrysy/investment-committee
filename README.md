@@ -44,7 +44,12 @@ Phase 6 — Personal Action Memo  Committee Chair synthesises everything → act
    uv sync
    ```
 
-2. Copy `.env.example` to `.env` and add the API key for the active provider:
+2. Install the git hooks:
+   ```bash
+   pre-commit install
+   ```
+
+3. Copy `.env.example` to `.env` and add the API key for the active provider:
    ```bash
    cp .env.example .env
    # if [llm].provider = "deepseek", set DEEPSEEK_API_KEY=sk-...

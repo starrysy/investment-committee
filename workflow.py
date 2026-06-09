@@ -44,29 +44,20 @@ from dotenv import load_dotenv
 from rich.console import Console
 from rich.panel import Panel
 from rich.rule import Rule
-from rich.spinner import Spinner
 from rich.status import Status
 
 from committee.agents import (
     BearAnalyst,
     BullAnalyst,
-    QuantAnalyst,
     QualAnalyst,
+    QuantAnalyst,
     RiskAnalyst,
     TranscriptTurn,
-    build_fact_check_report,
-    extract_fact_claims,
     make_investment_decision,
     run_agent_text,
     run_fact_checking_fast,
-    verify_fact_claims,
 )
-from committee.evidence import (
-    EvidenceBundle,
-    build_evidence_audit,
-    build_portfolio_bundle,
-    render_evidence_audit,
-)
+from committee.evidence import EvidenceBundle, build_evidence_audit, build_portfolio_bundle, render_evidence_audit
 from committee.market_metadata import resolve_market_metadata
 from config import (
     BEAR_ANALYST_NAME,
@@ -77,22 +68,22 @@ from config import (
     BULL_MODEL,
     COMMON_BACKGROUND,
     FACT_CHECKER_MODEL,
+    FIRED_POLICY_GATES_JSON,
     JUDGE_MODEL,
     MAX_ROUNDS,
     MODERATOR_MODEL,
-    QUAL_MODEL,
-    QUANT_MODEL,
-    RISK_ANALYST_NAME,
-    RISK_MODEL,
-    PORTFOLIO_POSITION_CONTEXT,
-    PORTFOLIO_POSITIONS,
-    RESULTS_DIR,
-    FIRED_POLICY_GATES_JSON,
     PERSONAL_POLICY_CONTEXT,
     PORTFOLIO_POSITION,
+    PORTFOLIO_POSITION_CONTEXT,
+    PORTFOLIO_POSITIONS,
     PORTFOLIO_SCOPE,
-    format_llm_preflight,
+    QUAL_MODEL,
+    QUANT_MODEL,
+    RESULTS_DIR,
+    RISK_ANALYST_NAME,
+    RISK_MODEL,
     ensure_active_llm_api_key,
+    format_llm_preflight,
     refresh_llm_runtime_environment,
 )
 

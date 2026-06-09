@@ -3,14 +3,14 @@ import re
 from collections import Counter
 from typing import Any
 
-from agents import Agent as SdkAgent, Runner, function_tool
-
-from config import BEAR_ANALYST_NAME, BULL_ANALYST_NAME, JUDGE_MODEL, PERSONAL_POLICY_CONTEXT, RISK_ANALYST_NAME
+from agents import Agent as SdkAgent
+from agents import Runner, function_tool
 
 from committee.agents._base import TranscriptTurn, format_transcript
-from committee.agents.fact_checker import VerifiedClaim, _TOOL_TURNS
+from committee.agents.fact_checker import _TOOL_TURNS, VerifiedClaim
 from committee.evidence import EvidenceBundle, FundamentalMetric, summarize_fundamental_source_quality
 from committee.market_metadata import resolve_market_metadata
+from config import BEAR_ANALYST_NAME, BULL_ANALYST_NAME, JUDGE_MODEL, PERSONAL_POLICY_CONTEXT, RISK_ANALYST_NAME
 
 _CHAIR_INSTRUCTIONS = """\
 你是一位严格公正的投资委员会主席。投资议题为：「{topic}」。

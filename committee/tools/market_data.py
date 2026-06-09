@@ -1,8 +1,8 @@
 """Market data fetching — yfinance wrappers for quantitative analysis."""
 from __future__ import annotations
 
-import yfinance as yf
 import pandas as pd
+import yfinance as yf
 
 
 def normalize_history_frame(frame: pd.DataFrame | None) -> pd.DataFrame:

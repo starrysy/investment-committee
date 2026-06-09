@@ -4,12 +4,13 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from agents import Agent as SdkAgent, Runner, function_tool
+from agents import Agent as SdkAgent
+from agents import Runner, function_tool
 
-from config import QUAL_MODEL
 from committee.evidence import EvidenceBundle
 from committee.tools.fundamentals import QualDataFetcher
 from committee.tools.qual_reporter import QualReporter
+from config import QUAL_MODEL
 
 _QUAL_INSTRUCTIONS = """\
 You are a Qualitative Analyst at an investment committee. Your job is to analyse \

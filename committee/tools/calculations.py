@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy import stats as scipy_stats
 import statsmodels.api as sm
-from statsmodels.tsa.stattools import adfuller, acf, pacf
+from scipy import stats as scipy_stats
 from statsmodels.stats.diagnostic import het_arch
+from statsmodels.tsa.stattools import acf, adfuller, pacf
 
 
 def moving_averages(series: pd.Series) -> dict[str, pd.Series]:

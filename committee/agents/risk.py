@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from agents import Agent as SdkAgent, Runner
+from agents import Agent as SdkAgent
+from agents import Runner
 
 from committee.agents._base import format_transcript
 from committee.evidence import EvidenceBundle, render_evidence_audit

@@ -1,8 +1,8 @@
 import unittest
 
 from committee.evidence import (
-    EvidenceBundle,
     DecisionContextResolver,
+    EvidenceBundle,
     ResolvedAsset,
     build_evidence_audit,
     build_portfolio_bundle,

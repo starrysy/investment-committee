@@ -3,12 +3,11 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Any
 
-from committee.tools.quant_reporter import _table, _section, _sub  # reuse formatting helpers
-from committee.tools.fundamentals import QualDataFetcher, QualEvidenceBundle
 from committee.evidence import EvidenceBundle
 from committee.market_metadata import resolve_market_metadata
+from committee.tools.fundamentals import QualDataFetcher, QualEvidenceBundle
+from committee.tools.quant_reporter import _section, _sub, _table  # reuse formatting helpers
 
 
 def _fmt_pay(v) -> str:
@@ -55,7 +54,7 @@ class QualReporter:
         elif isinstance(source, EvidenceBundle):
             self.bundle = source
         else:
-            print(f"  [qual] building evidence bundle…")
+            print("  [qual] building evidence bundle…")
             self.bundle = source.build_evidence_bundle()
 
         self.market = resolve_market_metadata(

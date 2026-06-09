@@ -1,7 +1,7 @@
 import unittest
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import patch
-from datetime import date
 
 import pandas as pd
 

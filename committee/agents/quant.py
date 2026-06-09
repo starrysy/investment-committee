@@ -4,11 +4,11 @@ from __future__ import annotations
 import os
 from typing import Any, Optional
 
+from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
+from committee.market_metadata import resolve_market_metadata
 from committee.tools.market_data import DataFetcher
 from committee.tools.quant_reporter import QuantReporter
-from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
 from config import QUANT_MODEL
-from committee.market_metadata import resolve_market_metadata
 
 
 class QuantAnalyst:

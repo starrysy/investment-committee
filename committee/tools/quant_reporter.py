@@ -8,14 +8,8 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-from committee.evidence import (
-    EvidenceBundle,
-    FundamentalEvidence,
-    ResolvedAsset,
-    make_evidence_item,
-    summarize_fundamental_source_quality,
-)
 from committee.asset_routing import resolve_asset_routing, resolve_tradable_proxy_resolution
+from committee.evidence import EvidenceBundle, FundamentalEvidence, ResolvedAsset, make_evidence_item, summarize_fundamental_source_quality
 from committee.market_metadata import resolve_market_metadata
 from committee.tools import calculations as ind
 from committee.tools.market_data import normalize_history_frame

@@ -109,8 +109,8 @@ class DebateTests(unittest.TestCase):
         self.assertIn("source provenance rule", call["agent"].instructions.lower() if isinstance(call["agent"].instructions, str) else "")
 
     def test_fact_checker_sanitizes_invalid_metrics_from_dict_background(self):
-        from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
         import committee.agents.fact_checker as fc_module
+        from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
 
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NVDA", display_name="NVIDIA"),
@@ -151,8 +151,8 @@ class DebateTests(unittest.TestCase):
         self.assertIn('"revenue_ttm"', call["agent"].instructions)
 
     def test_fact_checker_prompt_bans_unsourced_claims_with_incomplete_evidence(self):
-        from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
         import committee.agents.fact_checker as fc_module
+        from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
 
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NVDA", display_name="NVIDIA"),

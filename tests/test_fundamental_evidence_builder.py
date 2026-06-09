@@ -1,12 +1,6 @@
 import unittest
 
-from committee.evidence import (
-    EvidenceBundle,
-    FundamentalEvidenceBuilder,
-    ResolvedAsset,
-    make_evidence_item,
-    summarize_fundamental_source_quality,
-)
+from committee.evidence import EvidenceBundle, FundamentalEvidenceBuilder, ResolvedAsset, make_evidence_item, summarize_fundamental_source_quality
 
 
 def _full_semiconductor_quant() -> dict[str, object]:
@@ -589,7 +583,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
             evidence.missing_drivers,
         )
 
-    def test_builder_preserves_inferred_source_tags(self):
+    def test_builder_preserves_inferred_source_tags_for_gross_margin(self):
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NVDA", display_name="NVIDIA"),
             sec={
@@ -654,7 +648,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
         self.assertIn("segment_revenue", evidence.segment_metrics)
         self.assertGreaterEqual(len(evidence.segment_metrics["segment_revenue"]), 2)
 
-    def test_builder_preserves_inferred_source_tags(self):
+    def test_builder_preserves_inferred_source_tags_for_customer_concentration(self):
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NVDA", display_name="NVIDIA"),
             quant={
@@ -676,7 +670,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
         self.assertFalse(evidence.metrics["customer_concentration"].is_primary_source)
         self.assertIn("non-primary source", evidence.metrics["customer_concentration"].warnings)
 
-    def test_builder_exposes_fundamental_completeness_score_alias(self):
+    def test_builder_exposes_fundamental_completeness_score_alias_for_quant_bundle(self):
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NVDA", display_name="NVIDIA"),
             quant={
@@ -715,7 +709,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
         self.assertEqual(metric.source_type, "sec_filing")
         self.assertTrue(metric.is_primary_source)
 
-    def test_builder_preserves_annual_report_source_tags(self):
+    def test_builder_preserves_annual_report_source_tags_for_uk_bank(self):
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NWG.L", display_name="NatWest Group"),
             sec={
@@ -737,7 +731,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
         self.assertEqual(metric.source_type, "company_ir")
         self.assertTrue(metric.is_primary_source)
 
-    def test_builder_preserves_yfinance_source_tags(self):
+    def test_builder_preserves_yfinance_source_tags_for_revenue_history(self):
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NVDA", display_name="NVIDIA"),
             quant={

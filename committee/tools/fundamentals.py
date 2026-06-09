@@ -1,16 +1,16 @@
 """Qualitative data fetching — yfinance + SEC EDGAR 10-K / 10-Q."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import io
 import re
 import warnings
+from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import urljoin, urlparse
 
 import requests
-from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 import yfinance as yf
+from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 try:
     from pypdf import PdfReader

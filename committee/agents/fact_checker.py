@@ -1,12 +1,12 @@
 import json
 from typing import Any, Literal, TypedDict, cast
 
-from agents import Agent as SdkAgent, Runner
-
-from config import COMMON_BACKGROUND, FACT_CHECKER_MODEL
+from agents import Agent as SdkAgent
+from agents import Runner
 
 from committee.agents._base import TranscriptTurn, format_transcript
-from committee.evidence import EvidenceBundle, _FUNDAMENTAL_PROMPT_KEY_MAP
+from committee.evidence import EvidenceBundle
+from config import COMMON_BACKGROUND, FACT_CHECKER_MODEL
 
 # ── Deduplication threshold ─────────────────────────────────────────────────────
 # Claims whose normalised text shares a prefix of this length are considered duplicates.
@@ -122,7 +122,7 @@ Many financial metrics legitimately appear at different values depending on meth
 - Returns: 1Y, 2Y, trailing vs calendar-year.
 - P/E: TTM vs forward vs sector-adjusted.
 
-If a claimed value matches **any** section of the background (even if other sections show different values for the same metric), mark it `supported` and note the alternative values in the `evidence` field.  
+If a claimed value matches **any** section of the background (even if other sections show different values for the same metric), mark it `supported` and note the alternative values in the `evidence` field.
 Only mark `contradicted` if the claim conflicts with **all** appearances of that metric in the background.
 
 Source provenance rule:

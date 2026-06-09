@@ -15,7 +15,6 @@ from committee.agents import (
     extract_fact_claims,
     judge_debate,
     run_agent_text,
-    run_fact_checking,
     verify_fact_claims,
 )
 from config import (
@@ -29,8 +28,8 @@ from config import (
     JUDGE_MODEL,
     MAX_ROUNDS,
     MODERATOR_MODEL,
-    ensure_active_llm_api_key,
     RESULTS_DIR,
+    ensure_active_llm_api_key,
 )
 
 console = Console()

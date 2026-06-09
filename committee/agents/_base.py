@@ -1,6 +1,7 @@
 from typing import Any, Literal, TypedDict
 
-from agents import Agent as SdkAgent, Runner
+from agents import Agent as SdkAgent
+from agents import Runner
 
 from config import HISTORY_WINDOW
 

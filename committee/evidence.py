@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
 from dataclasses import asdict, dataclass, field
+from datetime import date, timedelta
 from typing import Any, Literal
 
 from committee.asset_routing import resolve_asset_template
-
 
 EvidenceSourceType = Literal[
     "market_data",
@@ -1660,8 +1659,6 @@ def build_evidence_audit(bundle: EvidenceBundle) -> dict[str, Any]:
             token in text_blob for token in ("dram", "nand", "memory", "semiconductor")
         )
     )
-    accelerator_platform = routed_template == "semiconductor_ai_accelerator_platform"
-
     valuation_required = ["current_price", "market_cap", "trailing_pe", "forward_pe", "forward_eps", "profit_margin"]
     valuation_present = {key: _item_has_value(quant.get(key)) for key in valuation_required}
     valuation_inputs_reliable = all(valuation_present.values())

@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-
 _EXPLICIT_US_TICKERS = {"AAPL", "NVDA"}
 _EXPLICIT_LSE_TICKERS = {"BARC.L", "LLOY.L", "NWG.L"}
 _EXPLICIT_UK_BANK_TICKERS = {"BARC.L", "LLOY.L", "NWG.L"}

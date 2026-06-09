@@ -1,7 +1,7 @@
 import asyncio
 import unittest
-from unittest.mock import patch
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import config as config_module
 from committee.agents import RiskAnalyst, build_fact_check_report, judge_debate, make_investment_decision
