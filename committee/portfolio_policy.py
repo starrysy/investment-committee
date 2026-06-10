@@ -5,6 +5,10 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+from committee._util import coerce_float as _coerce_float
+from committee.execution import instrument_is_allowed as _execution_instrument_is_allowed
+from committee.execution import order_meets_minimum as _execution_order_meets_minimum
+
 _SEMICONDUCTOR_SYMBOLS = {
     "AMD", "ASML", "AVGO", "INTC", "LRCX", "MU", "NVDA", "QCOM", "SMH", "TSM"
 }
@@ -13,43 +17,10 @@ _AI_BETA_SYMBOLS = {
     "AAPL", "AMZN", "CNDX", "GOOG", "GOOGL", "META", "MSFT", "NVDA", "QQQ", "SMH", "TSLA"
 }
 
-_EXECUTION_KIND_TO_FLAG = {
-    "stock": "allow_stocks",
-    "stocks": "allow_stocks",
-    "equity": "allow_stocks",
-    "share": "allow_stocks",
-    "shares": "allow_stocks",
-    "adr": "allow_stocks",
-    "hk_stock": "allow_stocks",
-    "uk_stock": "allow_stocks",
-    "us_bank": "allow_stocks",
-    "uk_bank": "allow_stocks",
-    "etf": "allow_etfs",
-    "fund": "allow_etfs",
-    "option": "allow_options",
-    "options": "allow_options",
-    "call": "allow_options",
-    "put": "allow_options",
-    "cfd": "allow_cfd",
-    "contract_for_difference": "allow_cfd",
-    "leverage": "allow_leverage",
-    "leveraged": "allow_leverage",
-    "margin": "allow_leverage",
-    "short": "allow_shorting",
-    "shorting": "allow_shorting",
-}
-
 
 def _as_text(value: Any, fallback: str = "") -> str:
     text = str(value).strip()
     return text if text else fallback
-
-
-def _coerce_float(value: Any) -> float | None:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def _format_pct(value: Any) -> str:
@@ -101,29 +72,6 @@ def _classify_position(symbol: str, notes: str) -> list[str]:
 def _is_active_position(position: dict[str, Any]) -> bool:
     status = _as_text(position.get("status"), "").lower()
     return status in {"long", "short"}
-
-
-def _execution_instrument_is_allowed(
-    instrument_kind: Any,
-    execution: dict[str, Any],
-) -> bool:
-    normalized_kind = str(instrument_kind).strip().lower()
-    flag_name = _EXECUTION_KIND_TO_FLAG.get(normalized_kind)
-    if not flag_name:
-        return False
-    return bool(execution.get(flag_name, False))
-
-
-def _execution_order_meets_minimum(
-    order_value_gbp: Any,
-    execution: dict[str, Any],
-) -> bool:
-    try:
-        order_value = float(order_value_gbp)
-        minimum = float(execution.get("min_order_value_gbp", 0))
-    except (TypeError, ValueError):
-        return False
-    return order_value >= minimum
 
 
 def _policy_has_soft_scope_breach(policy: dict[str, Any]) -> bool:

@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from openai import APIConnectionError, AuthenticationError, RateLimitError
 
 import config as config_module
-import debate
+import workflow
 from committee.agents import AnalystAgent
 
 load_dotenv()
@@ -27,8 +27,9 @@ class RealAPIIntegrationTests(unittest.TestCase):
 
     def test_bull_analyst_makes_real_sdk_call(self):
         require_env(config_module.ACTIVE_API_KEY_ENV)
+        config_module.refresh_llm_runtime_environment()
         agent = AnalystAgent(
-            "Bull Analyst", debate.BULL_MODEL_NAME, "BULL", "测试投资议题"
+            "Bull Analyst", workflow.BULL_MODEL_NAME, "BULL", "测试投资议题"
         )
 
         reply = self._run_real_call(agent)
@@ -38,8 +39,9 @@ class RealAPIIntegrationTests(unittest.TestCase):
 
     def test_bear_analyst_makes_real_sdk_call(self):
         require_env(config_module.ACTIVE_API_KEY_ENV)
+        config_module.refresh_llm_runtime_environment()
         agent = AnalystAgent(
-            "Bear Analyst", debate.BEAR_MODEL_NAME, "BEAR", "测试投资议题"
+            "Bear Analyst", workflow.BEAR_MODEL_NAME, "BEAR", "测试投资议题"
         )
 
         reply = self._run_real_call(agent)

@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 - `main.py` is the primary entrypoint for the full workflow.
-- `workflow.py` coordinates the six-phase pipeline; `debate.py` contains the legacy debate flow.
+- `workflow/` coordinates the six-phase pipeline, with `workflow/orchestrator.py` as the main entrypoint and phase-specific modules under the same package.
 - `committee/` holds the core implementation:
   - `committee/agents/` for analyst and fact-checker agents
   - `committee/tools/` for quant/qual helpers and report builders

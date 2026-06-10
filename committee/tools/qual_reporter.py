@@ -137,6 +137,8 @@ class QualReporter:
         if not desc:
             if (self.market.has_template("uk_bank") or self.market.has_template("uk_stock")) and self.sections.get("annual_report", {}).get("business"):
                 desc = _clean(self.sections["annual_report"]["business"], max_words=250)
+            elif self.market.has_template("adr") and self.sections.get("20-F", {}).get("business"):
+                desc = _clean(self.sections["20-F"]["business"], max_words=250)
             elif self.sections.get("10-K", {}).get("business"):
                 desc = _clean(self.sections["10-K"]["business"], max_words=250)
         else:
@@ -156,6 +158,22 @@ class QualReporter:
                 parts.append(_sub("Latest Results / Highlights", _clean(results["highlights"], max_words=220)))
             if not parts:
                 return _section("2", "Products & Business Model", "_UK disclosures were not extracted from the annual report / results pages._")
+            return _section("2", "Products & Business Model", "\n\n".join(parts))
+
+        if self.market.has_template("adr"):
+            f20 = self.sections.get("20-F", {})
+            k6 = self.sections.get("6-K", {})
+            parts = []
+            if f20.get("business"):
+                filed = self.filings.get("20-F", {}).get("filed_date", "")
+                note = f"\n\n*Source: SEC EDGAR 20-F Item 4, filed {filed}.*" if filed else ""
+                parts.append(_sub("20-F / Business Overview", _clean(f20["business"], max_words=350) + note))
+            if k6.get("highlights"):
+                filed = self.filings.get("6-K", {}).get("filed_date", "")
+                note = f"\n\n*Source: SEC EDGAR 6-K filed {filed}.*" if filed else ""
+                parts.append(_sub("6-K / Latest Results Highlights", _clean(k6["highlights"], max_words=220) + note))
+            if not parts:
+                return _section("2", "Products & Business Model", "_20-F Item 4 not extracted; see company overview._")
             return _section("2", "Products & Business Model", "\n\n".join(parts))
 
         sec_text = self.sections.get("10-K", {}).get("business", "")
@@ -195,8 +213,24 @@ class QualReporter:
                 "Regulatory Coverage",
                 body,
             )
+        if self.market.has_template("adr"):
+            rows = []
+            for form in ("20-F", "6-K"):
+                meta = self.filings.get(form, {})
+                rows.append([form, meta.get("available", False), meta.get("filed_date", "N/A") or "N/A", meta.get("accession_dash", "N/A") or "N/A"])
+            body = _table(["Form", "Available", "Filed Date", "Accession"], rows)
+            links = []
+            for form in ("20-F", "6-K"):
+                url = self.source_links.get(form, "")
+                if url:
+                    filed = self.filings.get(form, {}).get("filed_date", "")
+                    links.append(f"- **{form}:** {url}" + (f" (filed {filed})" if filed else ""))
+            if links:
+                body += "\n\n" + _sub("Source Links", "\n".join(links))
+            return _section("2a", "SEC Filing Coverage (Foreign Issuer)", body)
+
         rows = []
-        for form in ("10-K", "10-Q"):
+        for form in ("10-K", "10-Q", "8-K"):
             meta = self.filings.get(form, {})
             rows.append([
                 form,
@@ -207,7 +241,7 @@ class QualReporter:
 
         body = _table(["Form", "Available", "Filed Date", "Accession"], rows)
         links = []
-        for form in ("10-K", "10-Q"):
+        for form in ("10-K", "10-Q", "8-K"):
             url = self.source_links.get(form, "")
             if url:
                 filed = self.filings.get(form, {}).get("filed_date", "")
@@ -232,8 +266,17 @@ class QualReporter:
             if not rows:
                 return _section("2b", "Regulatory Section Extraction Status", "_No UK disclosure extraction diagnostics available._")
             return _section("2b", "Regulatory Section Extraction Status", _table(["Document", "Section", "Status", "Chars"], rows))
+        if self.market.has_template("adr"):
+            rows = []
+            for form in ("20-F", "6-K"):
+                for section_name, diag in self.diagnostics.get(form, {}).items():
+                    rows.append([form, diag.get("section", section_name), diag.get("status", "missing"), diag.get("chars", 0)])
+            if not rows:
+                return _section("2b", "SEC Section Extraction Status", "_No ADR filing extraction diagnostics available._")
+            return _section("2b", "SEC Section Extraction Status", _table(["Form", "Section", "Status", "Chars"], rows))
+
         rows = []
-        for form in ("10-K", "10-Q"):
+        for form in ("10-K", "10-Q", "8-K"):
             for section_name, diag in self.diagnostics.get(form, {}).items():
                 rows.append([
                     form,
@@ -296,6 +339,14 @@ class QualReporter:
                 return _section("4", "Key Risk Factors", "_No UK risk disclosures were extracted._")
             return _section("4", "Key Risk Factors", "\n\n".join(parts))
 
+        if self.market.has_template("adr"):
+            risk = self.sections.get("20-F", {}).get("risk_factors", "")
+            if not risk:
+                return _section("4", "Key Risk Factors", "_No risk factors extracted from 20-F filing._")
+            filed = self.filings.get("20-F", {}).get("filed_date", "")
+            note = f"\n\n*Source: SEC EDGAR 20-F Item 3D Risk Factors, filed {filed}.*" if filed else ""
+            return _section("4", "Key Risk Factors", _sub("20-F Risk Factors", _clean(risk, max_words=260) + note))
+
         k10 = self.sections.get("10-K", {})
         q10 = self.sections.get("10-Q", {})
         k_risk = k10.get("risk_factors", "")
@@ -331,6 +382,25 @@ class QualReporter:
                 parts.append(_sub("Pillar 3 / Liquidity", _clean(pillar3["liquidity"], max_words=200)))
             if not parts:
                 return _section("5", "MD&A", "_No UK financial review or Pillar 3 excerpts were extracted._")
+            return _section("5", "MD&A", "\n\n".join(parts))
+
+        if self.market.has_template("adr"):
+            f20_mda = self.sections.get("20-F", {}).get("mda", "")
+            k6_disc = self.sections.get("6-K", {}).get("disclosure", "")
+            k6_high = self.sections.get("6-K", {}).get("highlights", "")
+            if not f20_mda and not k6_disc:
+                return _section("5", "MD&A", "_MD&A not extracted from 20-F or 6-K filings._")
+            parts = []
+            if f20_mda:
+                filed = self.filings.get("20-F", {}).get("filed_date", "")
+                note = f"\n\n*Source: SEC EDGAR 20-F Item 5, filed {filed}.*" if filed else ""
+                parts.append(_sub("20-F MD&A", _clean(f20_mda, max_words=300) + note))
+            if k6_disc:
+                filed = self.filings.get("6-K", {}).get("filed_date", "")
+                note = f"\n\n*Source: SEC EDGAR 6-K Results Disclosure, filed {filed}.*" if filed else ""
+                parts.append(_sub("6-K Results Disclosure", _clean(k6_disc, max_words=240) + note))
+            if k6_high:
+                parts.append(_sub("6-K Financial Highlights", _clean(k6_high, max_words=200)))
             return _section("5", "MD&A", "\n\n".join(parts))
 
         k_mda = self.sections.get("10-K", {}).get("mda", "")
@@ -476,12 +546,24 @@ class QualReporter:
             else:
                 signals.append(("News Sentiment", "Mixed", note))
 
-        if not (self.market.has_template("uk_bank") or self.market.has_template("uk_stock")):
+        if self.market.has_template("adr"):
+            business_present = bool(self.sections.get("20-F", {}).get("business"))
+            risk_present = bool(self.sections.get("20-F", {}).get("risk_factors"))
+            mda_present = bool(self.sections.get("20-F", {}).get("mda"))
+            disc_present = any(bool(t) for t in self.sections.get("6-K", {}).values())
+            sec_present = sum(1 for p in (business_present, risk_present, mda_present) if p)
+            if sec_present > 0:
+                sec_read = "Complete" if sec_present == 3 else ("Sufficient" if sec_present == 2 else "Partial")
+                signals.append(("20-F Section Coverage", sec_read, f"{sec_present}/3 required sections extracted"))
+            if disc_present:
+                signals.append(("6-K Update", "Available", "Latest 6-K disclosure extracted"))
+        elif not (self.market.has_template("uk_bank") or self.market.has_template("uk_stock")):
             business_present = bool(self.sections.get("10-K", {}).get("business"))
             risk_10k_present = bool(self.sections.get("10-K", {}).get("risk_factors"))
             risk_10q_present = bool(self.sections.get("10-Q", {}).get("risk_update"))
             mda_10k_present = bool(self.sections.get("10-K", {}).get("mda"))
             mda_10q_present = bool(self.sections.get("10-Q", {}).get("mda"))
+            update_8k_present = any(bool(text) for text in self.sections.get("8-K", {}).values())
 
             sec_section_total = 5
             sec_section_present = sum(
@@ -495,6 +577,8 @@ class QualReporter:
                 )
                 if present
             )
+            if update_8k_present:
+                signals.append(("8-K Update", "Available", "Latest 8-K update disclosure extracted"))
             if sec_section_present > 0:
                 if sec_section_present == 5:
                     sec_read = "Complete"
@@ -517,6 +601,8 @@ class QualReporter:
                 signals.append(("SEC Business Coverage", business_read, "10-K Item 1" if business_present else "Not extracted from SEC filing"))
                 signals.append(("SEC Risk Coverage", risk_read, f"10-K Item 1A: {'yes' if risk_10k_present else 'no'}; 10-Q Item 1A: {'yes' if risk_10q_present else 'no'}"))
                 signals.append(("SEC MD&A Coverage", mda_read, f"10-K Item 7: {'yes' if mda_10k_present else 'no'}; 10-Q Item 2: {'yes' if mda_10q_present else 'no'}"))
+            if update_8k_present:
+                signals.append(("SEC 8-K Coverage", "Available", "Latest 8-K filing items extracted"))
         else:
             signals.append(("Regulatory Frame", "UK Listed", "Use annual report / interim report / RNS / prudential disclosures as the primary evidence set"))
 
@@ -528,11 +614,28 @@ class QualReporter:
         elif n_officers > 0:
             signals.append(("Management Depth", "Limited", f"Only {n_officers} executive(s) disclosed"))
 
-        filed = self.filings.get("10-K", {}).get("filed_date", "")
-        if filed:
-            signals.append(("10-K Filing", "Available", f"Latest annual report filed {filed}"))
-        elif not self.filings.get("10-K", {}).get("available", False):
-            signals.append(("10-K Filing", "Unavailable", "No 10-K filing available"))
+        if self.market.has_template("adr"):
+            filed_20f = self.filings.get("20-F", {}).get("filed_date", "")
+            if filed_20f:
+                signals.append(("20-F Filing", "Available", f"Latest annual report filed {filed_20f}"))
+            elif not self.filings.get("20-F", {}).get("available", False):
+                signals.append(("20-F Filing", "Unavailable", "No 20-F filing available"))
+            filed_6k = self.filings.get("6-K", {}).get("filed_date", "")
+            if filed_6k:
+                signals.append(("6-K Filing", "Available", f"Latest interim report filed {filed_6k}"))
+            elif not self.filings.get("6-K", {}).get("available", False):
+                signals.append(("6-K Filing", "Unavailable", "No 6-K filing available"))
+        elif not (self.market.has_template("uk_bank") or self.market.has_template("uk_stock")):
+            filed = self.filings.get("10-K", {}).get("filed_date", "")
+            if filed:
+                signals.append(("10-K Filing", "Available", f"Latest annual report filed {filed}"))
+            elif not self.filings.get("10-K", {}).get("available", False):
+                signals.append(("10-K Filing", "Unavailable", "No 10-K filing available"))
+            filed_8k = self.filings.get("8-K", {}).get("filed_date", "")
+            if filed_8k:
+                signals.append(("8-K Filing", "Available", f"Latest current report filed {filed_8k}"))
+            elif not self.filings.get("8-K", {}).get("available", False):
+                signals.append(("8-K Filing", "Unavailable", "No 8-K filing available"))
 
         signal_table = _table(["Factor", "Reading", "Note"],
                                [[s[0], s[1], s[2]] for s in signals])

@@ -1,7 +1,6 @@
-"""Qualitative data fetching — yfinance + SEC EDGAR 10-K / 10-Q."""
+"""Qualitative data fetching — yfinance + SEC EDGAR 10-K / 10-Q / 8-K."""
 from __future__ import annotations
 
-import io
 import re
 import warnings
 from dataclasses import dataclass
@@ -12,17 +11,15 @@ import requests
 import yfinance as yf
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
-try:
-    from pypdf import PdfReader
-except Exception:  # pragma: no cover - dependency is expected in normal runtime
-    PdfReader = None
-
 from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
 from committee.market_metadata import resolve_market_metadata
+from committee.tools.alpha_vantage_news import fetch_news_sentiment_with_metadata
+from committee.tools.fundamentals.documents import _HEADERS, _clean_text, _fetch_url, _html_soup_from_response, _is_pdf_url, _pdf_text_from_bytes, _sentiment
+from committee.tools.fundamentals.sec_sections import _extract_filing_sections, _score_coverage
+from committee.tools.fundamentals.uk_disclosure import _extract_uk_disclosure_sections
+from config import NEWS_LIMIT as _NEWS_LIMIT
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
-
-_HEADERS = {"User-Agent": "quant-report/1.0 research@example.com"}
 
 
 @dataclass
@@ -78,7 +75,7 @@ class QualEvidenceBundle:
             "employees": make_evidence_item("employees", company.get("employees"), "yfinance profile", "yfinance", 0.9),
             "management": make_evidence_item("management", self.management, "yfinance profile", "yfinance", 0.9),
             "holders": make_evidence_item("holders", self.holders, "yfinance profile", "yfinance", 0.88),
-            "news": make_evidence_item("news", self.news, "yfinance news", "news", 0.85),
+            "news": make_evidence_item("news", self.news, "market news", "news", 0.85),
         }
 
         sec: dict[str, Any] = {}
@@ -134,30 +131,10 @@ class QualEvidenceBundle:
                 "holder_count": len(self.holders.get("institutional", [])),
             }
         }
+        alpha_diag = getattr(self, "_alpha_vantage_news_diagnostics", None)
+        if isinstance(alpha_diag, dict):
+            diagnostics["alpha_vantage_news"] = alpha_diag
         return EvidenceBundle(asset=asset, qual=qual, sec=sec, diagnostics=diagnostics)
-
-# ── sentiment keyword lists ───────────────────────────────────────────────────
-_POS = {
-    "beat", "beats", "record", "growth", "strong", "exceed", "exceeds",
-    "raises", "upgrade", "upgraded", "launch", "wins", "partnership",
-    "expansion", "profit", "surge", "rally", "bullish", "dividend",
-    "buyback", "momentum", "outperform", "approval", "approved",
-}
-_NEG = {
-    "miss", "misses", "decline", "loss", "losses", "cut", "disappoints",
-    "lowers", "recall", "probe", "investigation", "lawsuit", "fine",
-    "downgrade", "downgraded", "concern", "warning", "fail",
-    "fails", "layoff", "layoffs", "bearish", "slowdown", "shortage",
-}
-
-
-def _sentiment(text: str) -> tuple[int, str]:
-    words = set(re.sub(r"[^a-z ]", "", text.lower()).split())
-    pos = len(words & _POS)
-    neg = len(words & _NEG)
-    score = pos - neg
-    label = "Positive" if score > 0 else ("Negative" if score < 0 else "Neutral")
-    return score, label
 
 
 # ── SEC EDGAR helpers ─────────────────────────────────────────────────────────
@@ -229,376 +206,6 @@ def _download_filing(cik: str, filing: dict) -> Optional[BeautifulSoup]:
         return None
 
 
-def _section_patterns_for_form(form: str) -> dict[str, list[str]]:
-    if form == "10-Q":
-        return {
-            "risk_update": [
-                r"\bPart\s+II[\.\s]+Item\s+1A[\.\s]+(Risk\s+Factors?)\b",
-                r"\bItem\s+1A[\.\s]+(Risk\s+Factors?)\b",
-            ],
-            "mda": [
-                r"\bItem\s+2[\.\s]+(Management.{0,4}s\s+Discussion)\b",
-                r"\bItem\s+2[\.\s]+Management.{0,4}s\s+Discussion\b",
-            ],
-            "item3": [r"\bItem\s+3\b"],
-        }
-
-    return {
-        "business":     [r"\bItem\s+1[\.\s]+(Business)\b"],
-        "risk_factors": [r"\bItem\s+1A[\.\s]+(Risk\s+Factors?)\b"],
-        "mda":          [r"\bItem\s+7[\.\s]+Management.{0,4}s\s+Discussion\b"],
-        "item7a":       [r"\bItem\s+7A\b"],
-    }
-
-
-def _find_offsets(full_text: str, patterns: dict[str, list[str]]) -> dict[str, int]:
-    skip_to = int(len(full_text) * 0.15)
-    _xref_pat = re.compile(
-        r"^[ \t]*[\"\',;:(]"
-        r"|^[ \t]+(for|in|from|to|of|regarding|related|about|see)\b",
-        re.IGNORECASE,
-    )
-    _XREF_LEAD = set("–—''\"" + '«»-\',;:(')
-
-    def _is_xref(m: re.Match) -> bool:
-        following = full_text[m.end():m.end() + 40]
-        stripped = following.lstrip()
-        if stripped and stripped[0] in _XREF_LEAD:
-            return True
-        return bool(_xref_pat.match(following))
-
-    offsets: dict[str, int] = {}
-    for key, pats in patterns.items():
-        for pat in pats:
-            matches = list(re.finditer(pat, full_text, re.IGNORECASE))
-            candidates = [m for m in matches if m.start() >= skip_to and not _is_xref(m)]
-            if candidates:
-                offsets[key] = candidates[0].start()
-                break
-            past_toc = [m for m in matches if m.start() >= skip_to]
-            if past_toc:
-                offsets[key] = past_toc[0].start()
-                break
-            if matches:
-                offsets[key] = matches[-1].start()
-                break
-    return offsets
-
-
-def _section_status(text: str, form: str, label: str, pattern: str) -> dict[str, Any]:
-    return {
-        "form": form,
-        "section": label,
-        "pattern": pattern,
-        "status": "extracted" if text else "missing",
-        "chars": len(text),
-    }
-
-
-def _score_coverage(extracted_sections: dict[str, dict[str, str]]) -> dict[str, Any]:
-    scores: dict[str, Any] = {}
-    total_sections = 0
-    total_present = 0
-    for form, sections in extracted_sections.items():
-        expected = len(sections)
-        present = sum(1 for text in sections.values() if text)
-        total_sections += expected
-        total_present += present
-        scores[form] = {
-            "coverage_pct": round((present / expected * 100) if expected else 0.0, 1),
-            "present_sections": present,
-            "expected_sections": expected,
-        }
-    scores["overall"] = {
-        "coverage_pct": round((total_present / total_sections * 100) if total_sections else 0.0, 1)
-    }
-    return scores
-
-
-def _extract_filing_sections(soup: BeautifulSoup, form: str) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
-    full_text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
-    patterns = _section_patterns_for_form(form)
-    offsets = _find_offsets(full_text, patterns)
-
-    sections: dict[str, str] = {}
-    diagnostics: dict[str, dict[str, Any]] = {}
-
-    if form == "10-Q":
-        risk_update = _slice_section(full_text, offsets, "risk_update", "mda", max_chars=8000)
-        mda = _slice_section(full_text, offsets, "mda", "item3", max_chars=4500)
-        sections = {
-            "risk_update": risk_update,
-            "mda": mda,
-        }
-        diagnostics = {
-            "risk_update": _section_status(
-                risk_update,
-                form,
-                "Part II Item 1A Risk Update",
-                patterns["risk_update"][0],
-            ),
-            "mda": _section_status(
-                mda,
-                form,
-                "Item 2 MD&A",
-                patterns["mda"][0],
-            ),
-        }
-        return sections, diagnostics
-
-    business = _slice_section(full_text, offsets, "business", "risk_factors", max_chars=4000)
-    risk_factors = _slice_section(full_text, offsets, "risk_factors", "mda", max_chars=12000)
-    mda = _slice_section(full_text, offsets, "mda", "item7a", max_chars=3500)
-
-    sections = {
-        "business": business,
-        "risk_factors": risk_factors,
-        "mda": mda,
-    }
-    diagnostics = {
-        "business": _section_status(business, form, "Item 1 Business", patterns["business"][0]),
-        "risk_factors": _section_status(risk_factors, form, "Item 1A Risk Factors", patterns["risk_factors"][0]),
-        "mda": _section_status(mda, form, "Item 7 MD&A", patterns["mda"][0]),
-    }
-    return sections, diagnostics
-
-
-def _section_offsets(full_text: str) -> dict[str, int]:
-    """
-    Find character offsets of major 10-K sections, skipping the TOC.
-
-    10-K documents have a table of contents near the top that lists all Item
-    numbers. We skip the first 15% of the text to avoid matching those TOC
-    entries and instead land on the actual section content.
-
-    Among matches past the TOC, we prefer ones that look like real section
-    headers (not cross-references).  Cross-references typically have a dash,
-    quote, comma, or words like "for"/"in"/"of" right after the item title.
-    """
-    skip_to = int(len(full_text) * 0.15)
-
-    # Suffix pattern that indicates a cross-reference (not a section header).
-    _xref_pat = re.compile(
-        r"^[ \t]*[\"\',;:(]"
-        r"|^[ \t]+(for|in|from|to|of|regarding|related|about|see)\b",
-        re.IGNORECASE,
-    )
-
-    _XREF_LEAD = set("–—''\"" + '«»-\',;:(')
-
-    def _is_xref(m: re.Match) -> bool:
-        following = full_text[m.end():m.end() + 40]
-        stripped = following.lstrip()
-        if stripped and stripped[0] in _XREF_LEAD:
-            return True
-        return bool(_xref_pat.match(following))
-
-    patterns: dict[str, list[str]] = {
-        "business":     [r"\bItem\s+1[\.\s]+(Business)\b"],
-        "risk_factors": [r"\bItem\s+1A[\.\s]+(Risk\s+Factors?)\b"],
-        "mda":          [r"\bItem\s+7[\.\s]+Management.{0,4}s\s+Discussion\b"],
-        "item7a":       [r"\bItem\s+7A\b"],
-    }
-
-    offsets: dict[str, int] = {}
-    for key, pats in patterns.items():
-        for pat in pats:
-            matches = list(re.finditer(pat, full_text, re.IGNORECASE))
-            candidates = [m for m in matches if m.start() >= skip_to and not _is_xref(m)]
-            if candidates:
-                offsets[key] = candidates[0].start()
-                break
-            past_toc = [m for m in matches if m.start() >= skip_to]
-            if past_toc:
-                offsets[key] = past_toc[0].start()
-                break
-            if matches:
-                offsets[key] = matches[-1].start()
-                break
-    return offsets
-
-
-def _slice_section(full_text: str, offsets: dict, key: str, end_key: str, max_chars: int) -> str:
-    start = offsets.get(key)
-    if start is None:
-        return ""
-    end = offsets.get(end_key, start + max_chars * 2)
-    chunk = full_text[start : min(end, start + max_chars)]
-    chunk = re.sub(
-        r"^Item\s+[\dA-Za-z]+[\.\s]+"
-        r"(?:(?:[A-Z][a-z\x27]{1,}|(?:and|of|&))\s*){1,15}",
-        "", chunk, count=1,
-    ).strip()
-    return chunk
-
-
-def _extract_risk_titles(soup: BeautifulSoup, risk_start: int, mda_start: int, full_text: str) -> list[str]:
-    """
-    Extract risk factor titles from the actual risk factors section.
-
-    Tries three strategies in order:
-    1. Bold/strong HTML tags (traditional 10-K formatting)
-    2. Bullet-point items — common in modern iXBRL 10-Ks
-    3. First sentence of each paragraph as a fallback
-    """
-    titles: list[str] = []
-    risk_raw = _slice_section(full_text, {"risk_factors": risk_start, "mda": mda_start},
-                               "risk_factors", "mda", max_chars=12000)
-
-    # Strategy 1: bold/strong tags within the risk section
-    for tag in soup.find_all(["b", "strong"]):
-        raw = re.sub(r"\s+", " ", tag.get_text(" ", strip=True)).strip()
-        if not raw or len(raw) < 20 or len(raw) > 280:
-            continue
-        pos = full_text.find(raw[:50])
-        if risk_start < pos < mda_start:
-            if raw not in titles:
-                titles.append(raw)
-        if len(titles) >= 12:
-            break
-
-    # Strategy 2: bullet-point items in the risk section text
-    if not titles:
-        for m in re.finditer(r"[•‣◦⁃\*]\s+([A-Z][^•\n]{20,200}?)(?=[.!?])\s*[.!?]", risk_raw):
-            title = m.group(0).lstrip("•‣◦⁃* ").strip()
-            if title and title not in titles:
-                titles.append(title)
-            if len(titles) >= 12:
-                break
-
-    # Strategy 3 (fallback): first sentence of each paragraph
-    if not titles:
-        paras = re.split(r"(?<=[.!?])\s{2,}", risk_raw)
-        for para in paras:
-            first = re.split(r"(?<=[.!?])\s", para.strip())[0].strip()
-            if 30 < len(first) < 200 and first[0].isupper() and not first.lower().startswith("item"):
-                titles.append(first if first.endswith(".") else first + ".")
-            if len(titles) >= 12:
-                break
-
-    return titles
-
-
-def _extract_sec_sections(soup: BeautifulSoup) -> dict:
-    full_text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
-    offsets = _section_offsets(full_text)
-
-    business = _slice_section(full_text, offsets, "business",     "risk_factors", max_chars=4000)
-    mda      = _slice_section(full_text, offsets, "mda",          "item7a",       max_chars=3500)
-
-    risk_start = offsets.get("risk_factors", 0)
-    mda_start  = offsets.get("mda", len(full_text))
-    risk_titles = _extract_risk_titles(soup, risk_start, mda_start, full_text)
-
-    return {"business": business, "risk_titles": risk_titles, "mda": mda}
-
-
-def _clean_text(text: str) -> str:
-    return re.sub(r"\s+", " ", text or "").strip()
-
-
-def _is_pdf_url(url: str, content_type: str = "") -> bool:
-    lowered = url.lower()
-    return lowered.endswith(".pdf") or "pdf" in content_type.lower()
-
-
-def _fetch_url(url: str) -> tuple[requests.Response | None, str]:
-    try:
-        resp = requests.get(url, headers=_HEADERS, timeout=25)
-        resp.raise_for_status()
-        return resp, resp.headers.get("content-type", "")
-    except Exception:
-        return None, ""
-
-
-def _html_soup_from_response(resp: requests.Response) -> BeautifulSoup:
-    return BeautifulSoup(resp.text, "lxml")
-
-
-def _pdf_text_from_bytes(data: bytes) -> str:
-    if PdfReader is None:
-        return ""
-    try:
-        reader = PdfReader(io.BytesIO(data))
-        pages: list[str] = []
-        for page in reader.pages[:40]:
-            try:
-                pages.append(page.extract_text() or "")
-            except Exception:
-                continue
-        return _clean_text("\n".join(pages))
-    except Exception:
-        return ""
-
-
-def _snippet(text: str, keywords: list[str], window: int = 900) -> str:
-    haystack = text or ""
-    lowered = haystack.lower()
-    for keyword in keywords:
-        pos = lowered.find(keyword.lower())
-        if pos >= 0:
-            start = max(0, pos - window // 3)
-            end = min(len(haystack), pos + window)
-            return _clean_text(haystack[start:end])
-    return ""
-
-
-def _extract_uk_disclosure_sections(doc_kind: str, text: str) -> tuple[dict[str, str], dict[str, Any]]:
-    text = _clean_text(text)
-    if not text:
-        return {}, {"status": "missing", "chars": 0}
-
-    if doc_kind == "annual_report":
-        sections = {
-            "business": _snippet(text, ["business model", "how we create value", "strategic report", "principal activities", "our strategy"]),
-            "risk_factors": _snippet(text, ["principal risks", "principal risks and uncertainties", "risk and capital management", "credit risk", "operational risk"]),
-            "mda": _snippet(text, ["financial review", "performance review", "strategic report", "chief executive", "operating profit", "return on tangible equity"]),
-        }
-        diagnostics = {
-            "business": {"section": "Annual Report business / strategy", "status": "extracted" if sections["business"] else "missing", "chars": len(sections["business"])},
-            "risk_factors": {"section": "Annual Report principal risks", "status": "extracted" if sections["risk_factors"] else "missing", "chars": len(sections["risk_factors"])},
-            "mda": {"section": "Annual Report financial review", "status": "extracted" if sections["mda"] else "missing", "chars": len(sections["mda"])},
-        }
-        return sections, diagnostics
-
-    if doc_kind == "results":
-        sections = {
-            "highlights": _snippet(text, ["rote", "cet1", "cost:income", "dividend", "buyback", "impairment", "income", "profit", "guidance"]),
-            "capital": _snippet(text, ["cet1", "capital", "capital generation", "buyback", "dividend"]),
-            "rns": _snippet(text, ["results", "annual results", "half-year", "interim results", "q1", "q3", "update"]),
-        }
-        diagnostics = {
-            "highlights": {"section": "Results highlights", "status": "extracted" if sections["highlights"] else "missing", "chars": len(sections["highlights"])},
-            "capital": {"section": "Capital and distributions", "status": "extracted" if sections["capital"] else "missing", "chars": len(sections["capital"])},
-            "rns": {"section": "Results / RNS announcement", "status": "extracted" if sections["rns"] else "missing", "chars": len(sections["rns"])},
-        }
-        return sections, diagnostics
-
-    if doc_kind == "pillar3":
-        sections = {
-            "capital": _snippet(text, ["cet1", "tier 1", "capital ratio", "capital resources", "rwa", "risk weighted assets"]),
-            "liquidity": _snippet(text, ["lcr", "liquidity coverage", "nsfr", "funding", "liquidity"]),
-            "risk": _snippet(text, ["credit risk", "market risk", "operational risk", "counterparty", "stress test"]),
-        }
-        diagnostics = {
-            "capital": {"section": "Pillar 3 capital", "status": "extracted" if sections["capital"] else "missing", "chars": len(sections["capital"])},
-            "liquidity": {"section": "Pillar 3 liquidity", "status": "extracted" if sections["liquidity"] else "missing", "chars": len(sections["liquidity"])},
-            "risk": {"section": "Pillar 3 risk profile", "status": "extracted" if sections["risk"] else "missing", "chars": len(sections["risk"])},
-        }
-        return sections, diagnostics
-
-    if doc_kind == "rns":
-        sections = {
-            "announcement": _snippet(text, ["announcement", "results", "dividend", "buyback", "guidance", "update"]),
-        }
-        diagnostics = {
-            "announcement": {"section": "RNS / announcement", "status": "extracted" if sections["announcement"] else "missing", "chars": len(sections["announcement"])},
-        }
-        return sections, diagnostics
-
-    return {}, {"status": "missing", "chars": 0}
-
-
 # ── public fetcher ────────────────────────────────────────────────────────────
 
 class QualDataFetcher:
@@ -623,6 +230,9 @@ class QualDataFetcher:
 
     def _is_uk_disclosure_target(self) -> bool:
         return self.market.has_template("uk_bank") or self.market.has_template("uk_stock")
+
+    def _is_adr_target(self) -> bool:
+        return self.market.has_template("adr")
 
     def _candidate_pages(self) -> list[str]:
         base = self._website_base()
@@ -863,7 +473,9 @@ class QualDataFetcher:
             pass
         return out
 
-    def news(self, max_items: int = 12) -> list[dict]:
+    def news(self, max_items: int | None = None) -> list[dict]:
+        if max_items is None:
+            max_items = _NEWS_LIMIT
         try:
             items = self.t.news or []
         except Exception:
@@ -896,22 +508,81 @@ class QualDataFetcher:
                 "date":            date_str,
                 "sentiment_score": score,
                 "sentiment":       label,
+                "source":          "yfinance",
+                "provider":        "yfinance",
+                "url":             content.get("url", ""),
             })
-        return result
+
+        alpha_items, alpha_diag = fetch_news_sentiment_with_metadata(self.ticker, limit=max(max_items, _NEWS_LIMIT))
+        self._alpha_vantage_news_diagnostics = alpha_diag
+
+        def _dedupe_key(entry: dict[str, Any]) -> tuple[str, str, str]:
+            return (
+                str(entry.get("title", "")).strip().lower(),
+                str(entry.get("date", "")).strip(),
+                str(entry.get("source", "")).strip().lower(),
+            )
+
+        seen = {_dedupe_key(entry) for entry in result}
+        for item in alpha_items:
+            key = _dedupe_key(item)
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(item)
+
+        result.sort(
+            key=lambda entry: (
+                str(entry.get("date", "")),
+                str(entry.get("title", "")),
+            ),
+            reverse=True,
+        )
+        return result[:max_items]
 
     def fetch_sec_filings(self) -> dict[str, dict[str, Any]]:
         if self._is_uk_disclosure_target():
             return self._discover_uk_documents()
 
+        if self._is_adr_target():
+            return self._fetch_adr_filings()
+
         cik = _get_cik(self.ticker)
-        filings = {"10-K": _empty_filing("10-K"), "10-Q": _empty_filing("10-Q")}
+        filings = {"10-K": _empty_filing("10-K"), "10-Q": _empty_filing("10-Q"), "8-K": _empty_filing("8-K")}
         if not cik:
             return filings
 
         latest_10k = _get_latest_filing(cik, "10-K")
         latest_10q = _get_latest_filing(cik, "10-Q")
+        latest_8k = _get_latest_filing(cik, "8-K")
 
-        for form, raw in (("10-K", latest_10k), ("10-Q", latest_10q)):
+        for form, raw in (("10-K", latest_10k), ("10-Q", latest_10q), ("8-K", latest_8k)):
+            if raw:
+                filings[form] = {
+                    "form": form,
+                    "accession_dash": raw["accession_dash"],
+                    "accession_clean": raw["accession_clean"],
+                    "filed_date": raw["filed_date"],
+                    "primary_doc": raw["primary_doc"],
+                    "filing_url": raw["filing_url"],
+                    "available": True,
+                }
+            else:
+                filings[form]["available"] = False
+
+        return filings
+
+    def _fetch_adr_filings(self) -> dict[str, dict[str, Any]]:
+        cik = _get_cik(self.ticker)
+        filings: dict[str, dict[str, Any]] = {
+            "20-F": _empty_filing("20-F"),
+            "6-K": _empty_filing("6-K"),
+        }
+        if not cik:
+            return filings
+
+        for form in ("20-F", "6-K"):
+            raw = _get_latest_filing(cik, form)
             if raw:
                 filings[form] = {
                     "form": form,
@@ -954,6 +625,34 @@ class QualDataFetcher:
                 docs[form] = soup
         return docs
 
+    def _extract_adr_documents(
+        self,
+        documents: dict[str, Any],
+        filings: dict[str, dict[str, Any]],
+    ) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, Any]], dict[str, Any]]:
+        extracted_sections: dict[str, dict[str, str]] = {
+            "20-F": {"business": "", "risk_factors": "", "mda": ""},
+            "6-K": {"disclosure": "", "highlights": ""},
+        }
+        diagnostics: dict[str, dict[str, Any]] = {"20-F": {}, "6-K": {}}
+
+        for form, soup in documents.items():
+            sections, diag = _extract_filing_sections(soup, form)
+            extracted_sections[form] = sections
+            diagnostics[form] = diag
+
+        for form in ("20-F", "6-K"):
+            if filings.get(form, {}).get("available") and not documents.get(form):
+                diagnostics[form]["document"] = {
+                    "form": form,
+                    "section": "download",
+                    "status": "unavailable",
+                    "chars": 0,
+                }
+
+        scores = _score_coverage(extracted_sections)
+        return extracted_sections, diagnostics, scores
+
     def extract_sec_sections(
         self,
         documents: dict[str, Any],
@@ -962,11 +661,15 @@ class QualDataFetcher:
         if self._is_uk_disclosure_target():
             return self._extract_uk_documents(documents, filings)
 
+        if self._is_adr_target():
+            return self._extract_adr_documents(documents, filings)
+
         extracted_sections: dict[str, dict[str, str]] = {
             "10-K": {"business": "", "risk_factors": "", "mda": ""},
             "10-Q": {"risk_update": "", "mda": ""},
+            "8-K": {"item_1_01": "", "item_2_02": "", "item_7_01": "", "item_8_01": "", "item_9_01": ""},
         }
-        diagnostics: dict[str, dict[str, Any]] = {"10-K": {}, "10-Q": {}}
+        diagnostics: dict[str, dict[str, Any]] = {"10-K": {}, "10-Q": {}, "8-K": {}}
 
         for form, soup in documents.items():
             sections, diag = _extract_filing_sections(soup, form)
@@ -983,6 +686,13 @@ class QualDataFetcher:
         if filings.get("10-Q", {}).get("available") and not documents.get("10-Q"):
             diagnostics["10-Q"]["document"] = {
                 "form": "10-Q",
+                "section": "download",
+                "status": "unavailable",
+                "chars": 0,
+            }
+        if filings.get("8-K", {}).get("available") and not documents.get("8-K"):
+            diagnostics["8-K"]["document"] = {
+                "form": "8-K",
                 "section": "download",
                 "status": "unavailable",
                 "chars": 0,
@@ -1033,6 +743,26 @@ class QualDataFetcher:
                 "accession_dash_10q": bundle.filing_metadata.get("results", {}).get("accession_dash", ""),
                 "accession_clean_10q": bundle.filing_metadata.get("results", {}).get("accession_clean", ""),
                 "filing_url_10q": bundle.filing_metadata.get("results", {}).get("filing_url", ""),
+                "error": "",
+                "source_links": bundle.source_links,
+                "extracted_sections": bundle.extracted_sections,
+                "extraction_diagnostics": bundle.extraction_diagnostics,
+                "evidence_quality_scores": bundle.evidence_quality_scores,
+            }
+
+        if self._is_adr_target():
+            return {
+                "business": bundle.extracted_sections.get("20-F", {}).get("business", ""),
+                "risk_titles": [],
+                "mda": bundle.extracted_sections.get("20-F", {}).get("mda", ""),
+                "filed_date_10k": bundle.filing_metadata.get("20-F", {}).get("filed_date", ""),
+                "accession_dash_10k": bundle.filing_metadata.get("20-F", {}).get("accession_dash", ""),
+                "accession_clean_10k": bundle.filing_metadata.get("20-F", {}).get("accession_clean", ""),
+                "filing_url_10k": bundle.filing_metadata.get("20-F", {}).get("filing_url", ""),
+                "filed_date_10q": bundle.filing_metadata.get("6-K", {}).get("filed_date", ""),
+                "accession_dash_10q": bundle.filing_metadata.get("6-K", {}).get("accession_dash", ""),
+                "accession_clean_10q": bundle.filing_metadata.get("6-K", {}).get("accession_clean", ""),
+                "filing_url_10q": bundle.filing_metadata.get("6-K", {}).get("filing_url", ""),
                 "error": "",
                 "source_links": bundle.source_links,
                 "extracted_sections": bundle.extracted_sections,

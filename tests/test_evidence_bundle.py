@@ -113,6 +113,21 @@ class EvidenceBundleTests(unittest.TestCase):
         self.assertIn("Primary source share", rendered)
         self.assertIn("Action strength cap", rendered)
 
+    def test_platform_module_does_not_surface_no_source_gaps(self):
+        bundle = EvidenceBundle(
+            asset=ResolvedAsset(
+                ticker="NVDA",
+                display_name="NVIDIA",
+                asset_type="stock",
+                asset_templates=("stock",),
+            )
+        )
+
+        audit = build_evidence_audit(bundle)
+
+        self.assertEqual(audit["expected_missing"], [])
+        self.assertNotIn("GPU supply / allocation data", audit["critical_missing"])
+
     def test_period_alignment_warning_is_rendered_for_sequential_comparison(self):
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="NVDA", display_name="NVIDIA"),
@@ -322,11 +337,6 @@ class EvidenceBundleTests(unittest.TestCase):
         self.assertEqual(audit["risk_coverage_status"], "partial")
         self.assertEqual(audit["business_coverage_status"], "missing")
         self.assertEqual(audit["mda_coverage_status"], "complete")
-        self.assertIn("DRAM/NAND pricing data", audit["critical_missing"])
-        self.assertIn("HBM supply / allocation data", audit["critical_missing"])
-        self.assertIn("inventory trend", audit["critical_missing"])
-        self.assertIn("customer concentration", audit["critical_missing"])
-        self.assertIn("competitor supply response", audit["critical_missing"])
         self.assertIn("SEC Item 1 business", audit["critical_missing"])
         self.assertIn("SEC interim risk update / 10-Q Item 1A", audit["critical_missing"])
         self.assertIn("SEC extraction status: Partial (60.0% section coverage)", rendered)
@@ -334,8 +344,9 @@ class EvidenceBundleTests(unittest.TestCase):
         self.assertIn("SEC risk coverage: Partial", rendered)
         self.assertIn("SEC MD&A coverage: Complete", rendered)
         self.assertIn("Decision confidence penalty", rendered)
-        self.assertIn("Missing evidence (confidence only):", rendered)
-        self.assertIn("Missing evidence should reduce confidence", rendered)
+        self.assertIn("Hard missing evidence:", rendered)
+        self.assertIn("Expected but not publicly evidenced:", rendered)
+        self.assertIn("Hard missing evidence should reduce confidence", rendered)
 
     def test_nvda_audit_avoids_dram_nand_wording(self):
         bundle = EvidenceBundle(
@@ -356,9 +367,10 @@ class EvidenceBundleTests(unittest.TestCase):
         rendered = render_evidence_audit(audit)
 
         self.assertNotIn("DRAM/NAND pricing data", audit["critical_missing"])
-        self.assertIn("GPU supply / allocation data", audit["critical_missing"])
+        self.assertEqual(audit["expected_missing"], [])
         self.assertNotIn("DRAM/NAND", rendered)
-        self.assertIn("GPU supply / allocation data", rendered)
+        self.assertIn("Expected but not publicly evidenced:", rendered)
+        self.assertIn("- None", rendered)
 
     def test_mu_audit_uses_sec_10k_and_10q(self):
         bundle = EvidenceBundle(
@@ -657,20 +669,8 @@ class EvidenceBundleTests(unittest.TestCase):
 
         audit = build_evidence_audit(bundle)
 
-        self.assertEqual(
-            [module["name"] for module in audit["checklist"]["modules"]],
-            [
-                "commodity_pricing_exposed",
-                "customer_concentration_sensitive",
-                "inventory_cycle_sensitive",
-                "supply_chain_sensitive",
-            ],
-        )
-        self.assertNotIn("platform_moat", [module["name"] for module in audit["checklist"]["modules"]])
-        self.assertIn("DRAM/NAND pricing data", [item["label"] for item in audit["checklist"]["required_evidence"]["module_items"]])
-        self.assertIn("HBM supply / allocation data", [item["label"] for item in audit["checklist"]["required_evidence"]["module_items"]])
-        self.assertNotIn("GPU supply / allocation data", [item["label"] for item in audit["checklist"]["required_evidence"]["module_items"]])
-        self.assertNotIn("export control / licensing constraints", [item["label"] for item in audit["checklist"]["required_evidence"]["module_items"]])
+        self.assertEqual(audit["checklist"]["modules"], [])
+        self.assertEqual(audit["checklist"]["required_evidence"]["module_items"], [])
 
     def test_mu_audit_excludes_irrelevant_module_items(self):
         bundle = EvidenceBundle(
@@ -685,13 +685,11 @@ class EvidenceBundleTests(unittest.TestCase):
         audit = build_evidence_audit(bundle)
         module_item_labels = [item["label"] for item in audit["checklist"]["required_evidence"]["module_items"]]
 
-        self.assertIn("DRAM/NAND pricing data", module_item_labels)
-        self.assertIn("HBM supply / allocation data", module_item_labels)
         self.assertNotIn("user retention / engagement", module_item_labels)
         self.assertNotIn("platform monetization", module_item_labels)
         self.assertNotIn("order book / backlog", module_item_labels)
         self.assertNotIn("customer capex cycle", module_item_labels)
-        self.assertNotIn("export control / licensing constraints", module_item_labels)
+        self.assertEqual(module_item_labels, [])
         self.assertNotIn("platform monetization", module_item_labels)
 
     def test_qual_bundle_conversion_accepts_yfinance_info(self):
@@ -719,7 +717,7 @@ class EvidenceBundleTests(unittest.TestCase):
         audit = build_evidence_audit(bundle)
 
         self.assertEqual(bundle.asset.ticker, "MU")
-        self.assertEqual(bundle.asset.asset_type, "semiconductor_memory_cyclical")
+        self.assertEqual(bundle.asset.asset_type, "stock")
         self.assertIn("company_name", bundle.qual)
         self.assertEqual(
             [doc["name"] for doc in audit["checklist"]["required_documents"]],
@@ -727,7 +725,7 @@ class EvidenceBundleTests(unittest.TestCase):
         )
         self.assertIn("SEC Item 1A risk factors", audit["critical_missing"])
         self.assertIn("SEC interim MD&A / 10-Q Item 2", audit["critical_missing"])
-        self.assertIn("HBM supply / allocation data", audit["critical_missing"])
+        self.assertEqual(audit["expected_missing"], [])
 
 
 if __name__ == "__main__":

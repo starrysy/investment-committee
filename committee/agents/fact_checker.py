@@ -155,8 +155,14 @@ Return JSON only — no prose, no markdown fences:
 # ── Parsing helpers ─────────────────────────────────────────────────────────────
 
 def _json_object_from_text(content: str) -> dict:
+    text = (content or "").strip()
+    # Strip markdown code fences (```json ... ``` or ``` ... ```)
+    if text.startswith("```"):
+        text = text.split("\n", 1)[-1]  # drop opening fence line
+        if text.endswith("```"):
+            text = text[: text.rfind("```")]
     try:
-        data = json.loads(content or "{}")
+        data = json.loads(text or "{}")
     except json.JSONDecodeError:
         return {}
     return data if isinstance(data, dict) else {}

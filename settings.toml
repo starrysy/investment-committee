@@ -19,21 +19,21 @@ api_key_env = "DEEPSEEK_API_KEY"
 # ──────────────────────────────────────────────────────────────────────────────
 # MODEL ASSIGNMENTS
 # Each key is an agent role; the value is the model name for that provider.
-# Reasoner models (deepseek-reasoner) perform chain-of-thought before answering
+# Reasoner models (deepseek-v4-pro) perform chain-of-thought before answering
 # and are assigned to roles that benefit from deeper reasoning (debate, judging,
 # risk). Chat models are faster and cheaper and are used for structured data
 # extraction and moderation.
 # ──────────────────────────────────────────────────────────────────────────────
 
 [models.deepseek]
-bull = "deepseek-reasoner"
-bear = "deepseek-reasoner"
-quant = "deepseek-chat"
-qual = "deepseek-chat"
-risk = "deepseek-reasoner"
-moderator = "deepseek-chat"
-judge = "deepseek-reasoner"
-fact_checker = "deepseek-chat"
+bull = "deepseek-v4-pro"
+bear = "deepseek-v4-pro"
+quant = "deepseek-v4-flash"
+qual = "deepseek-v4-flash"
+risk = "deepseek-v4-pro"
+moderator = "deepseek-v4-flash"
+judge = "deepseek-v4-pro"
+fact_checker = "deepseek-v4-flash"
 
 [models.openai]
 bull = "gpt-5.4-mini"
@@ -57,48 +57,59 @@ fact_checker = "gpt-4.1-mini"
 [analysts.bull]
 name = "Bull Analyst"
 # Legacy fallback model entry. The active model comes from [models.<provider>].
-model = "deepseek-reasoner"
+model = "deepseek-v4-pro"
 # Path to a .md file with the analyst's persona / background (relative to project root)
 background_file = "prompts/bull.md"
 
 [analysts.bear]
 name = "Bear Analyst"
 # Legacy fallback model entry. The active model comes from [models.<provider>].
-model = "deepseek-reasoner"
+model = "deepseek-v4-pro"
 # Path to a .md file with the analyst's persona / background (relative to project root)
 background_file = "prompts/bear.md"
 
 [analysts.quant]
 # Legacy fallback model entry.
-model = "deepseek-chat"
+model = "deepseek-v4-flash"
 
 [analysts.qual]
 # Legacy fallback model entry.
-model = "deepseek-chat"
+model = "deepseek-v4-flash"
 
 [analysts.risk]
 # Persona name for the CRO-style risk reviewer.
 name = "Risk Analyst"
 # Legacy fallback model entry.
-model = "deepseek-reasoner"
+model = "deepseek-v4-pro"
 # Path to the Risk Analyst persona file (relative to project root).
 background_file = "prompts/risk.md"
 
 [moderator]
 # Legacy fallback model entry.
-model = "deepseek-chat"
+model = "deepseek-v4-flash"
 
 [judge]
 # Legacy fallback model entry.
-model = "deepseek-reasoner"
+model = "deepseek-v4-pro"
 
 [fact_checker]
 # Legacy fallback model entry.
-model = "deepseek-chat"
+model = "deepseek-v4-flash"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # DEBATE SETTINGS
 # ──────────────────────────────────────────────────────────────────────────────
+
+# ──────────────────────────────────────────────────────────────────────────────
+# NEWS SETTINGS
+# ──────────────────────────────────────────────────────────────────────────────
+
+[news]
+# Total news articles returned per ticker (yfinance + Alpha Vantage combined,
+# deduped). Alpha Vantage is asked for this many articles before the merge cap.
+# Alpha Vantage supports up to 1000; yfinance typically returns 10–20.
+# Increase this to get richer news coverage at the cost of more API calls.
+news_limit = 50
 
 [debate]
 # Number of rebuttal pairs after the opening statements.
@@ -114,6 +125,10 @@ results_dir = "results"
 # quant and qual research reports fetched for that ticker.
 # Set to "" to disable shared background entirely.
 common_background_file = "prompts/common.md"
+# Cache mode for per-ticker quant/qual research.
+# "latest" overwrites the ticker cache files on each run.
+# "timestamped" keeps an audit copy per run and still refreshes the latest files.
+research_cache_mode = "latest"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # PERSONAL PROFILE

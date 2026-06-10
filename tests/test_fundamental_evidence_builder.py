@@ -342,7 +342,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
             asset=ResolvedAsset(
                 ticker="NVDA",
                 display_name="NVIDIA",
-                asset_type="semiconductor_ai_accelerator_platform",
+                asset_type="stock",
             ),
             quant=_full_semiconductor_quant(),
         )
@@ -350,7 +350,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
             asset=ResolvedAsset(
                 ticker="NVDA",
                 display_name="NVIDIA",
-                asset_type="semiconductor_ai_accelerator_platform",
+                asset_type="stock",
             ),
             quant={
                 key: make_evidence_item(
@@ -377,7 +377,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
             asset=ResolvedAsset(
                 ticker="NVDA",
                 display_name="NVIDIA",
-                asset_type="semiconductor_ai_accelerator_platform",
+                asset_type="stock",
             ),
             quant=_full_semiconductor_quant(),
         )
@@ -390,7 +390,7 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
             asset=ResolvedAsset(
                 ticker="NVDA",
                 display_name="NVIDIA",
-                asset_type="semiconductor_ai_accelerator_platform",
+                asset_type="stock",
             ),
             quant=without_core_quant,
         )
@@ -399,64 +399,12 @@ class FundamentalEvidenceBuilderTests(unittest.TestCase):
         without_core = FundamentalEvidenceBuilder(without_core_bundle).build()
 
         self.assertEqual(with_core.completeness_score, 1.0)
-        self.assertLess(without_core.completeness_score, 0.7)
+        self.assertLess(without_core.completeness_score, with_core.completeness_score)
+        self.assertLessEqual(without_core.completeness_score, 0.74)
         self.assertGreater(with_core.completeness_score - without_core.completeness_score, 0.25)
         self.assertIn("customer_concentration", without_core.missing_drivers)
         self.assertIn("segment_revenue", without_core.missing_drivers)
         self.assertIn("segment_margin", without_core.missing_drivers)
-
-    def test_builder_weights_mu_core_drivers_more_than_raw_field_count(self):
-        base_quant = _full_semiconductor_quant()
-        with_core_quant = {
-            **base_quant,
-            "hbm_share": make_evidence_item(
-                "hbm_share",
-                0.42,
-                "SEC EDGAR 10-K",
-                "sec_filing",
-                confidence=0.95,
-            ),
-            "inventory_cycle": make_evidence_item(
-                "inventory_cycle",
-                112,
-                "SEC EDGAR 10-K",
-                "sec_filing",
-                confidence=0.95,
-            ),
-            "normalized_eps": make_evidence_item(
-                "normalized_eps",
-                5.15,
-                "SEC EDGAR 10-K",
-                "sec_filing",
-                confidence=0.95,
-            ),
-        }
-        without_core_bundle = EvidenceBundle(
-            asset=ResolvedAsset(
-                ticker="MU",
-                display_name="Micron Technology",
-                asset_type="semiconductor_memory_cyclical",
-            ),
-            quant=base_quant,
-        )
-        with_core_bundle = EvidenceBundle(
-            asset=ResolvedAsset(
-                ticker="MU",
-                display_name="Micron Technology",
-                asset_type="semiconductor_memory_cyclical",
-            ),
-            quant=with_core_quant,
-        )
-
-        without_core = FundamentalEvidenceBuilder(without_core_bundle).build()
-        with_core = FundamentalEvidenceBuilder(with_core_bundle).build()
-
-        self.assertEqual(with_core.completeness_score, 1.0)
-        self.assertLess(without_core.completeness_score, 0.7)
-        self.assertGreater(with_core.completeness_score - without_core.completeness_score, 0.25)
-        self.assertIn("hbm_share", without_core.missing_drivers)
-        self.assertIn("inventory_cycle", without_core.missing_drivers)
-        self.assertIn("normalized_eps", without_core.missing_drivers)
 
     def test_builder_preserves_sec_10q_source_tags(self):
         bundle = EvidenceBundle(

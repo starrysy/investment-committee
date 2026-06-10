@@ -9,6 +9,7 @@ wheels/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.cache/
 .coverage
 htmlcov/
 
@@ -18,11 +19,17 @@ htmlcov/
 # Generated outputs
 results/
 archive/
+committee/data/cache/research/
+committee/data/cache/sec_companyfacts/
+committee/data/cache/alpha_vantage_news/
 
 # Environment variables
 .env
 .env.*
 !.env.example
+
+# Large notebook with embedded outputs (kept local; exceeds large-file limit)
+notebooks/test_sec_api.ipynb
 
 # Local OS/editor files
 .DS_Store

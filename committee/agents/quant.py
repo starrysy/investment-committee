@@ -8,6 +8,7 @@ from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
 from committee.market_metadata import resolve_market_metadata
 from committee.tools.market_data import DataFetcher
 from committee.tools.quant_reporter import QuantReporter
+from committee.tools.sec_companyfacts import build_sec_companyfacts_evidence
 from config import QUANT_MODEL
 
 
@@ -28,6 +29,7 @@ class QuantAnalyst:
     def _fallback_research(self, ticker: str, info: dict[str, Any] | None = None) -> tuple[str, EvidenceBundle]:
         info = info or {}
         market = resolve_market_metadata(ticker, info)
+        sec_items, sec_diagnostics = build_sec_companyfacts_evidence(ticker, info)
         asset = ResolvedAsset(
             ticker=ticker,
             display_name=str(info.get("longName") or info.get("shortName") or ticker),
@@ -53,6 +55,7 @@ class QuantAnalyst:
                 as_of=None,
             )
         }
+        sec = dict(sec_items)
         report = (
             f"# {ticker} — Quantitative Stock Report\n\n"
             f"> *{asset.display_name}*\n\n"
@@ -61,7 +64,13 @@ class QuantAnalyst:
             "No historical price data was returned by yfinance for this ticker. "
             "The quantitative pipeline could not compute technical indicators, valuation context, or risk metrics.\n"
         )
-        return report, EvidenceBundle(asset=asset, quant=quant, diagnostics=diagnostics)
+        if sec_diagnostics:
+            diagnostics["sec_companyfacts"] = sec_diagnostics
+        if sec:
+            diagnostics["sec_companyfacts_status"] = "loaded" if sec else "empty"
+            report += "\n## 2. SEC Company Facts\n\n"
+            report += "SEC Company Facts evidence was loaded even though yfinance history was unavailable.\n"
+        return report, EvidenceBundle(asset=asset, quant=quant, sec=sec, diagnostics=diagnostics)
 
     def analyse(
         self,

@@ -20,8 +20,8 @@ class MarketMetadataTests(unittest.TestCase):
             },
         )
 
-        self.assertEqual(meta.market_template, "semiconductor_memory_cyclical")
-        self.assertEqual(meta.asset_template, "semiconductor_memory_cyclical")
+        self.assertEqual(meta.market_template, "stock")
+        self.assertEqual(meta.asset_template, "stock")
         self.assertEqual(meta.quote_currency, "USD")
         self.assertEqual(meta.reporting_currency, "USD")
         self.assertEqual(meta.display_currency, "USD")
@@ -81,8 +81,8 @@ class MarketMetadataTests(unittest.TestCase):
         self.assertEqual(meta.quote_currency, "USD")
         self.assertEqual(meta.reporting_currency, "USD")
         self.assertEqual(meta.display_currency, "USD")
-        self.assertEqual(meta.asset_template, "semiconductor_memory_cyclical")
-        self.assertEqual(meta.metadata_line(), "**Metadata:** exchange=NMS &nbsp;·&nbsp; country=usa &nbsp;·&nbsp; quote currency=USD &nbsp;·&nbsp; reporting currency=USD &nbsp;·&nbsp; price unit=$ &nbsp;·&nbsp; display currency=USD &nbsp;·&nbsp; asset template=semiconductor_memory_cyclical")
+        self.assertEqual(meta.asset_template, "stock")
+        self.assertEqual(meta.metadata_line(), "**Metadata:** exchange=NMS &nbsp;·&nbsp; country=usa &nbsp;·&nbsp; quote currency=USD &nbsp;·&nbsp; reporting currency=USD &nbsp;·&nbsp; price unit=$ &nbsp;·&nbsp; display currency=USD &nbsp;·&nbsp; asset template=stock")
 
     def test_conflicting_metadata_is_marked_ambiguous(self):
         meta = resolve_market_metadata(
@@ -102,15 +102,15 @@ class MarketMetadataTests(unittest.TestCase):
         self.assertEqual(meta.country, "usa")
         self.assertEqual(meta.quote_currency, "USD")
         self.assertEqual(meta.reporting_currency, "USD")
-        self.assertEqual(meta.asset_template, "semiconductor_memory_cyclical")
+        self.assertEqual(meta.asset_template, "stock")
         self.assertEqual(meta.resolution_status, "ambiguous")
         self.assertTrue(meta.resolution_warnings)
         self.assertIn("resolution=ambiguous", meta.metadata_line())
 
     def test_explicit_ticker_defaults_cover_named_tickers(self):
         cases = {
-            "MU": ("NMS", "usa", "USD", "USD", "semiconductor_memory_cyclical"),
-            "NVDA": ("NMS", "usa", "USD", "USD", "semiconductor_ai_accelerator_platform"),
+            "MU": ("NMS", "usa", "USD", "USD", "stock"),
+            "NVDA": ("NMS", "usa", "USD", "USD", "stock"),
             "AAPL": ("NMS", "usa", "USD", "USD", "stock"),
             "NWG.L": ("LSE", "united kingdom", "GBX", "GBP", "uk_bank"),
             "LLOY.L": ("LSE", "united kingdom", "GBX", "GBP", "uk_bank"),
@@ -232,8 +232,8 @@ class MarketMetadataTests(unittest.TestCase):
 
     def test_asset_routing_shared_with_market_metadata(self):
         cases = {
-            "MU": "semiconductor_memory_cyclical",
-            "NVDA": "semiconductor_ai_accelerator_platform",
+            "MU": "stock",
+            "NVDA": "stock",
             "NWG.L": "uk_bank",
             "0700.HK": "hk_stock",
             "NDX": "index",

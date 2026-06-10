@@ -1,23 +1,11 @@
 from __future__ import annotations
 
-import math
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Any
 
+from committee._util import coerce_float as _coerce_float
 from committee.market_metadata import MarketMetadata
-
-
-def _coerce_float(value: Any) -> float | None:
-    if value is None:
-        return None
-    try:
-        amount = float(value)
-    except Exception:
-        return None
-    if math.isnan(amount) or math.isinf(amount):
-        return None
-    return amount
 
 
 def _percent_value(value: Any) -> float | None:
