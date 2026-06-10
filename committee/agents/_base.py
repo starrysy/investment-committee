@@ -1,8 +1,6 @@
-from typing import Any, Literal, TypedDict
+from typing import Literal, TypedDict
 
-from agents import Agent as SdkAgent
-from agents import Runner
-
+from committee.agents.llm import DEFAULT_RUNNER, LLMRunner, build_agent, run_text
 from committee.prompts import load, load_rendered
 from config import HISTORY_WINDOW
 
@@ -31,12 +29,9 @@ def run_agent_text(
     model: str,
     instructions: str,
     prompt: str,
-    runner: Any | None = None,
+    runner: LLMRunner | None = None,
 ) -> str:
-    sdk_agent = SdkAgent(name=name, instructions=instructions, model=model)
-    active_runner = runner or Runner
-    result = active_runner.run_sync(sdk_agent, prompt, max_turns=1)
-    return str(result.final_output or "").strip()
+    return run_text(runner, build_agent(name, instructions, model), prompt, max_turns=1)
 
 
 def format_transcript(transcript: list[TranscriptTurn], indexed: bool = False) -> str:
@@ -57,7 +52,7 @@ class AnalystAgent:
         topic: str,
         background: str = "",
         common_background: str = "",
-        runner: Any = Runner,
+        runner: LLMRunner = DEFAULT_RUNNER,
     ):
         if stance not in ("BULL", "BEAR"):
             raise ValueError("stance must be 'BULL' or 'BEAR'")
@@ -99,17 +94,12 @@ class AnalystAgent:
         return text.rstrip("\n") + "\n\n"
 
     def _call(self, system: str, user_content: str | None = None) -> str:
-        sdk_agent = SdkAgent(name=self.name, instructions=system, model=self.model)
+        sdk_agent = build_agent(self.name, system, self.model)
         messages: list[ChatMessage] = list(self.history[-HISTORY_WINDOW:])
         if user_content:
             messages.append({"role": "user", "content": user_content})
         run_input: str | list[ChatMessage] = messages or "请发表初始投资 thesis。"
-        result = self.runner.run_sync(
-            sdk_agent,
-            run_input,
-            max_turns=1,
-        )
-        return str(result.final_output or "").strip()
+        return run_text(self.runner, sdk_agent, run_input, max_turns=1)
 
     def open(self) -> str:
         reply = self._call(self.opening_system)

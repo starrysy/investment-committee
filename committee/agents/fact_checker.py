@@ -1,10 +1,8 @@
 import json
 from typing import Any, Literal, TypedDict, cast
 
-from agents import Agent as SdkAgent
-from agents import Runner
-
 from committee.agents._base import TranscriptTurn, format_transcript
+from committee.agents.llm import LLMRunner, build_agent, run_text
 from committee.evidence import EvidenceBundle
 from committee.prompts import load, render
 from config import COMMON_BACKGROUND, FACT_CHECKER_MODEL
@@ -299,7 +297,7 @@ def _is_invalid_metric_value(key: str, value: Any, invalid_metric_names: set[str
 def run_fact_checking_fast(
     topic: str,
     transcript: list[TranscriptTurn],
-    runner: Any | None = None,
+    runner: LLMRunner | None = None,
     background: str | dict | EvidenceBundle | None = None,
 ) -> tuple[str, list[VerifiedClaim]]:
     """
@@ -319,23 +317,18 @@ def run_fact_checking_fast(
 
     indexed_transcript = format_transcript(transcript, indexed=True)
 
-    sdk_agent = SdkAgent(
-        name="Investment Fact Checker",
-        instructions=render(
+    sdk_agent = build_agent(
+        "Investment Fact Checker",
+        render(
             _EXTRACT_AND_VERIFY_PROMPT,
             topic=topic,
             transcript=indexed_transcript,
             background=evidence,
         ),
-        model=FACT_CHECKER_MODEL,
+        FACT_CHECKER_MODEL,
     )
-    active_runner = runner or Runner
-    result = active_runner.run_sync(
-        sdk_agent,
-        "Return JSON only.",
-        max_turns=_FAST_TURNS,
-    )
-    data = _json_object_from_text(str(result.final_output or "").strip())
+    text = run_text(runner, sdk_agent, "Return JSON only.", max_turns=_FAST_TURNS)
+    data = _json_object_from_text(text)
     raw = _parse_data_fact_claims(data.get("claims", []))
     verified_claims = _dedup_claims(raw)
     report = build_fact_check_report(verified_claims)
@@ -345,7 +338,7 @@ def run_fact_checking_fast(
 # ── Legacy API (kept for test compatibility) ────────────────────────────────────
 
 def extract_fact_claims(
-    topic: str, transcript: list[TranscriptTurn], runner: Any | None = None
+    topic: str, transcript: list[TranscriptTurn], runner: LLMRunner | None = None
 ) -> list[ExtractedClaim]:
     """Legacy — delegates to run_fact_checking_fast and returns DATA_FACT claims as ExtractedClaim."""
     _, verified = run_fact_checking_fast(topic, transcript, runner)
@@ -361,7 +354,7 @@ def verify_fact_claims(
     topic: str,
     transcript: list[TranscriptTurn],
     claims: list[ExtractedClaim],
-    runner: Any | None = None,
+    runner: LLMRunner | None = None,
     background: str | None = None,
 ) -> list[VerifiedClaim]:
     """Legacy — claims already verified in extract step, returns them as VerifiedClaim."""
@@ -377,7 +370,7 @@ def verify_fact_claims(
 def run_fact_checking(
     topic: str,
     transcript: list[TranscriptTurn],
-    runner: Any | None = None,
+    runner: LLMRunner | None = None,
     background: str | None = None,
 ) -> str:
     """Legacy — delegates to run_fact_checking_fast."""

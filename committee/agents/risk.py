@@ -2,12 +2,9 @@
 from __future__ import annotations
 
 import os
-from typing import Any
-
-from agents import Agent as SdkAgent
-from agents import Runner
 
 from committee.agents._base import format_transcript
+from committee.agents.llm import DEFAULT_RUNNER, LLMRunner, build_agent, run_text
 from committee.evidence import EvidenceBundle, render_evidence_audit
 from committee.prompts import load
 from config import RISK_ANALYST_NAME, RISK_BACKGROUND, RISK_MODEL
@@ -18,13 +15,13 @@ _RISK_INSTRUCTIONS = load("risk_instructions.md")
 class RiskAnalyst:
     """CRO-style risk reviewer that turns research + debate into risk actionability."""
 
-    def __init__(self, model: str = RISK_MODEL, runner: Any = Runner):
+    def __init__(self, model: str = RISK_MODEL, runner: LLMRunner = DEFAULT_RUNNER):
         self.model = model
         self.runner = runner
-        self._sdk_agent = SdkAgent(
-            name=RISK_ANALYST_NAME,
-            instructions=f"{RISK_BACKGROUND}\n\n{_RISK_INSTRUCTIONS}".strip(),
-            model=model,
+        self._sdk_agent = build_agent(
+            RISK_ANALYST_NAME,
+            f"{RISK_BACKGROUND}\n\n{_RISK_INSTRUCTIONS}".strip(),
+            model,
         )
 
     def review(
@@ -61,8 +58,7 @@ class RiskAnalyst:
             blocks.append("【补充要求】\n" + extra_context.strip())
 
         prompt = "\n\n---\n\n".join(blocks)
-        result = self.runner.run_sync(self._sdk_agent, prompt, max_turns=1)
-        return str(result.final_output or "").strip()
+        return run_text(self.runner, self._sdk_agent, prompt, max_turns=1)
 
     analyse = review
 

@@ -2,11 +2,8 @@
 from __future__ import annotations
 
 import os
-from typing import Any
 
-from agents import Agent as SdkAgent
-from agents import Runner, function_tool
-
+from committee.agents.llm import DEFAULT_RUNNER, LLMRunner, build_agent, function_tool, run_text
 from committee.evidence import EvidenceBundle
 from committee.prompts import load
 from committee.tools.fundamentals import QualDataFetcher
@@ -52,14 +49,14 @@ class QualAnalyst:
     - Produces a structured Markdown report with a qualitative signal scorecard
     """
 
-    def __init__(self, model: str = QUAL_MODEL, runner: Any = Runner):
+    def __init__(self, model: str = QUAL_MODEL, runner: LLMRunner = DEFAULT_RUNNER):
         self.model = model
         self.runner = runner
         self._tools = _make_qual_tools()
-        self._sdk_agent = SdkAgent(
-            name="Qualitative Analyst",
-            instructions=_QUAL_INSTRUCTIONS,
-            model=model,
+        self._sdk_agent = build_agent(
+            "Qualitative Analyst",
+            _QUAL_INSTRUCTIONS,
+            model,
             tools=self._tools,
         )
 
@@ -75,8 +72,7 @@ class QualAnalyst:
         if extra_context:
             prompt += f"\n\nAdditional context: {extra_context}"
 
-        result = self.runner.run_sync(self._sdk_agent, prompt, max_turns=5)
-        return str(result.final_output or "").strip()
+        return run_text(self.runner, self._sdk_agent, prompt, max_turns=5)
 
     def research(self, ticker: str, extra_context: str = "") -> tuple[str, EvidenceBundle]:
         """
