@@ -53,7 +53,7 @@ class AlphaVantageNewsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             client = AlphaVantageClient(api_key="demo-key", cache_dir=tmpdir, min_interval_seconds=0.0, offline=False)
 
-            with patch("committee.tools.alpha_vantage_news.requests.get", return_value=FakeResponse(payload)) as mock_get:
+            with patch("committee.tools.http.requests.get", return_value=FakeResponse(payload)) as mock_get:
                 items = fetch_news_sentiment("AAPL", limit=5, client=client)
                 cached = fetch_news_sentiment("AAPL", limit=5, client=client)
 
@@ -89,7 +89,7 @@ class AlphaVantageNewsTests(unittest.TestCase):
             }
         ]
 
-        with patch("committee.tools.fundamentals.yf.Ticker", side_effect=lambda symbol: FakeTicker(yfinance_news)), patch(
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(yfinance_news)), patch(
             "committee.tools.fundamentals.fetch_news_sentiment_with_metadata",
             return_value=(alpha_news, {"status": "loaded", "item_count": 1}),
         ):

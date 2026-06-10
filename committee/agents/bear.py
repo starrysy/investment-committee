@@ -1,8 +1,5 @@
-from typing import Any
-
-from agents import Runner
-
 from committee.agents._base import AnalystAgent
+from committee.agents.llm import DEFAULT_RUNNER, LLMRunner
 
 
 class BearAnalyst(AnalystAgent):
@@ -13,6 +10,6 @@ class BearAnalyst(AnalystAgent):
         topic: str,
         background: str = "",
         common_background: str = "",
-        runner: Any = Runner,
+        runner: LLMRunner = DEFAULT_RUNNER,
     ):
         super().__init__(name, model, "BEAR", topic, background, common_background, runner)

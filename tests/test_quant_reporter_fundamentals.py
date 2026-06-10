@@ -101,7 +101,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with (
             patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
-            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+            patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
@@ -212,7 +212,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with (
             patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
-            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+            patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
@@ -257,7 +257,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Semiconductors",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             metrics = reporter._metrics()
 
@@ -300,7 +300,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with (
             patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
-            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+            patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
@@ -358,7 +358,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with (
             patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
-            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+            patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
@@ -424,7 +424,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with (
             patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
-            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+            patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
@@ -502,7 +502,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "AMD": {"hist": peer_hist, "info": peer_info, "name": "AMD"},
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info, peer_data=peer_data)
             metrics = reporter._metrics()
             peers = reporter._peers()
@@ -568,7 +568,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Semiconductors",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
 
@@ -612,7 +612,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with (
             patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
-            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+            patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             report = reporter.build()
@@ -652,7 +652,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Benchmark Index",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NDX", ticker, hist, info)
             report = reporter.build()
 
@@ -698,7 +698,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Benchmark Index",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NDX", ticker, hist, info)
             report = reporter.build()
 
@@ -739,7 +739,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Benchmark Index",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NDX", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
 
@@ -774,7 +774,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with (
             patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
-            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+            patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             report = reporter.build()
@@ -810,7 +810,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "customerConcentration": "Top 3 customers represent 58% of revenue",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
 
@@ -848,7 +848,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "segmentRevenue": {"data_center": 700, "gaming": 300},
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
 
@@ -886,7 +886,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "segmentMargin": {"data_center": 0.45, "gaming": 0.12},
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
 

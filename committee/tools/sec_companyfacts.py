@@ -8,11 +8,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-import requests
-
 from committee.asset_routing import resolve_asset_routing
 from committee.evidence import EvidenceItem, make_evidence_item
 from committee.market_metadata import resolve_market_metadata
+from committee.tools.http import http_get
 
 SEC_SOURCE_NAME = "sec_companyfacts"
 SEC_SOURCE_TYPE = "sec_companyfacts"
@@ -346,7 +345,7 @@ class SecClient:
         if elapsed is not None and elapsed < self.min_interval_seconds:
             time.sleep(self.min_interval_seconds - elapsed)
 
-        response = requests.get(
+        response = http_get(
             url,
             headers={
                 "User-Agent": self.user_agent,

@@ -25,7 +25,7 @@ class FakeTicker:
 
 class Sec8KTests(unittest.TestCase):
     def test_fetch_sec_filings_includes_8k(self) -> None:
-        with patch("committee.tools.fundamentals.yf.Ticker", return_value=FakeTicker()):
+        with patch("committee.tools.market_data.yf.Ticker", return_value=FakeTicker()):
             fetcher = QualDataFetcher("NVDA")
 
         with patch("committee.tools.fundamentals._get_cik", return_value="1045810"), patch(
@@ -50,7 +50,7 @@ class Sec8KTests(unittest.TestCase):
         self.assertEqual(filings["8-K"]["filing_url"], "https://sec.example/8-K")
 
     def test_extract_sec_sections_handles_8k_items(self) -> None:
-        with patch("committee.tools.fundamentals.yf.Ticker", return_value=FakeTicker()):
+        with patch("committee.tools.market_data.yf.Ticker", return_value=FakeTicker()):
             fetcher = QualDataFetcher("NVDA")
         text = """
         Item 2.02 Results of Operations and Financial Condition

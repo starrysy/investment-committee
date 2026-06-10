@@ -186,7 +186,7 @@ class SecCompanyFactsTests(unittest.TestCase):
             client = SecClient(user_agent="test-agent", cache_dir=tmpdir, min_interval_seconds=0.5, offline=False)
             payload = {"ok": True}
 
-            with patch("committee.tools.sec_companyfacts.requests.get", return_value=FakeResponse(payload)) as mock_get:
+            with patch("committee.tools.http.requests.get", return_value=FakeResponse(payload)) as mock_get:
                 first = client.get_json("https://example.com/data", "payload")
                 second = client.get_json("https://example.com/data", "payload")
 
@@ -234,7 +234,7 @@ class SecCompanyFactsTests(unittest.TestCase):
             with (
                 patch("committee.tools.sec_companyfacts.time.time", side_effect=[100.2, 100.3]),
                 patch("committee.tools.sec_companyfacts.time.sleep") as mock_sleep,
-                patch("committee.tools.sec_companyfacts.requests.get", return_value=FakeResponse({"ok": True})),
+                patch("committee.tools.http.requests.get", return_value=FakeResponse({"ok": True})),
             ):
                 client.get_json("https://example.com/data", "payload")
 
@@ -326,7 +326,7 @@ class SecCompanyFactsTests(unittest.TestCase):
         }
         sec_items = extract_companyfacts_evidence("NVDA", info, _companyfacts_fixture(), cik="0001045810")
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)), patch(
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)), patch(
             "committee.tools.quant_reporter.build_sec_companyfacts_evidence",
             return_value=(sec_items, {"status": "loaded", "item_count": len(sec_items)}),
         ):

@@ -3,13 +3,10 @@ import re
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
-
-from agents import Agent as SdkAgent
-from agents import Runner, function_tool
 
 from committee.agents._base import TranscriptTurn, format_transcript
 from committee.agents.fact_checker import _TOOL_TURNS, VerifiedClaim
+from committee.agents.llm import LLMRunner, build_agent, function_tool, run_text
 from committee.evidence import EvidenceBundle, FundamentalMetric, summarize_fundamental_source_quality
 from committee.market_metadata import resolve_market_metadata
 from config import BEAR_ANALYST_NAME, BULL_ANALYST_NAME, JUDGE_MODEL, PERSONAL_POLICY_CONTEXT, RISK_ANALYST_NAME
@@ -396,20 +393,19 @@ def _run_chair(
     *,
     include_personal_policy: bool,
     evidence_bundle: EvidenceBundle | None,
-    runner: Any | None,
+    runner: LLMRunner | None,
 ) -> str:
     """Create the chair agent, run it, and decorate the output."""
     if not include_personal_policy:
         instructions = _strip_unconstrained_policy_sections(instructions)
-    sdk_agent = SdkAgent(
-        name="Investment Committee Chair",
-        instructions=instructions,
-        model=JUDGE_MODEL,
+    sdk_agent = build_agent(
+        "Investment Committee Chair",
+        instructions,
+        JUDGE_MODEL,
         tools=tools,
     )
-    active_runner = runner or Runner
-    result = active_runner.run_sync(sdk_agent, tool_prompt, max_turns=_TOOL_TURNS)
-    return _prepend_metadata_line(str(result.final_output or "").strip(), evidence_bundle)
+    text = run_text(runner, sdk_agent, tool_prompt, max_turns=_TOOL_TURNS)
+    return _prepend_metadata_line(text, evidence_bundle)
 
 
 def judge_debate(
@@ -421,7 +417,7 @@ def judge_debate(
     risk_report: str = "",
     personal_policy: str = "",
     include_personal_policy: bool = True,
-    runner: Any | None = None,
+    runner: LLMRunner | None = None,
 ) -> str:
     """Score a bull/bear debate. Used standalone (no research reports required)."""
     tools = _make_chair_tools(
@@ -475,7 +471,7 @@ def make_investment_decision(
     risk_report: str = "",
     personal_policy: str = "",
     include_personal_policy: bool = True,
-    runner: Any | None = None,
+    runner: LLMRunner | None = None,
 ) -> str:
     """
     Produce a full Personal Action Memo by synthesising research reports,

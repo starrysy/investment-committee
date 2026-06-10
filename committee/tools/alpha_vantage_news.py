@@ -8,9 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import requests
-
 from committee._util import coerce_float as _coerce_float
+from committee.tools.http import http_get
 
 ALPHAVANTAGE_API_KEY_ENV = "ALPHAVANTAGE_API_KEY"
 ALPHAVANTAGE_OFFLINE_ENV = "ALPHAVANTAGE_OFFLINE"
@@ -121,7 +120,7 @@ class AlphaVantageClient:
         if elapsed is not None and elapsed < self.min_interval_seconds:
             time.sleep(self.min_interval_seconds - elapsed)
 
-        response = requests.get(
+        response = http_get(
             url,
             params=params,
             headers={

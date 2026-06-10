@@ -238,7 +238,7 @@ class UnitNormalizerTests(unittest.TestCase):
             "industry": "Banks - Diversified",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda ticker: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda ticker: FakeTicker(spy_hist)):
             reporter = QuantReporter("NWG.L", SimpleNamespace(), hist, info)
             bundle = reporter.build_evidence_bundle()
             report = reporter.build()
@@ -284,7 +284,7 @@ class UnitNormalizerTests(unittest.TestCase):
             "industry": "Banks - Diversified",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda ticker: FakeTicker(spy_hist)):
+        with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda ticker: FakeTicker(spy_hist)):
             reporter = QuantReporter("NWG.L", SimpleNamespace(), hist, info)
             metrics = reporter._metrics()
 

@@ -11,7 +11,7 @@ from committee.asset_routing import resolve_tradable_proxy_resolution
 from committee.evidence import EvidenceBundle, make_evidence_item
 from committee.market_metadata import resolve_market_metadata
 from committee.tools import calculations as ind
-from committee.tools.market_data import normalize_history_frame
+from committee.tools.market_data import get_ticker, normalize_history_frame
 from committee.tools.quant_reporter.formatting import _d, _pct, _safe, _section, _sub, _table  # noqa: F401  (re-exported for committee.tools.qual_reporter)
 from committee.tools.quant_reporter.formatting_mixin import _FormattingMixin
 from committee.tools.quant_reporter.fundamentals_mixin import _FundamentalsMixin
@@ -63,7 +63,7 @@ class QuantReporter(_FormattingMixin, _TechnicalMixin, _FundamentalsMixin, _Sect
         # CAPM — single SPY fetch, shared by time-series and summary sections
         self._capm: Optional[dict] = None
         try:
-            spy = normalize_history_frame(yf.Ticker("SPY").history(period="2y"))
+            spy = normalize_history_frame(get_ticker("SPY").history(period="2y"))
             if spy.empty or "Close" not in spy.columns:
                 raise ValueError("SPY history unavailable")
             spy_lr = np.log(spy["Close"]).diff().dropna()
