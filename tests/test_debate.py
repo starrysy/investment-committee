@@ -4,8 +4,10 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
+import committee.agents.fact_checker as fc_module
 import config as config_module
-import debate
+import workflow
+from committee.agents import judge_debate
 from committee.agents.fact_checker import FACT_CHECKER_MODEL
 
 
@@ -28,15 +30,15 @@ class FakeRunner:
 class DebateTests(unittest.TestCase):
     def test_ensure_openai_api_key_requires_openai_key(self):
         with patch.dict("os.environ", {config_module.ACTIVE_API_KEY_ENV: "provider-key"}, clear=True):
-            debate.ensure_openai_api_key()
+            workflow.ensure_openai_api_key()
 
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, config_module.ACTIVE_API_KEY_ENV):
-                debate.ensure_openai_api_key()
+                workflow.ensure_openai_api_key()
 
     def test_bull_and_bear_models_are_openai_agent_models(self):
-        self.assertEqual(debate.BULL_MODEL_NAME, config_module.BULL_MODEL)
-        self.assertEqual(debate.BEAR_MODEL_NAME, config_module.BEAR_MODEL)
+        self.assertEqual(workflow.BULL_MODEL_NAME, config_module.BULL_MODEL)
+        self.assertEqual(workflow.BEAR_MODEL_NAME, config_module.BEAR_MODEL)
 
     def test_should_continue_parses_moderator_json(self):
         runner = FakeRunner('{"continue": false, "reason": "repetitive"}')
@@ -45,19 +47,19 @@ class DebateTests(unittest.TestCase):
             {"speaker": "Bear Analyst", "message": "Second claim"},
         ]
 
-        keep_going, reason = debate.should_continue("TSM", last_two, runner)
+        keep_going, reason = workflow.should_continue("TSM", last_two, runner)
 
         self.assertFalse(keep_going)
         self.assertEqual(reason, "repetitive")
         call = runner.calls[0]
-        self.assertEqual(call["agent"].model, debate.MODERATOR_MODEL)
+        self.assertEqual(call["agent"].model, workflow.MODERATOR_MODEL)
         self.assertIn("investment committee moderator", call["agent"].instructions.lower())
         self.assertIn("[Bull Analyst]: First claim", call["input"])
 
     def test_should_continue_defaults_to_continue_when_fields_missing(self):
         runner = FakeRunner("{}")
 
-        keep_going, reason = debate.should_continue("TSM", [], runner)
+        keep_going, reason = workflow.should_continue("TSM", [], runner)
 
         self.assertTrue(keep_going)
         self.assertEqual(reason, "")
@@ -66,11 +68,11 @@ class DebateTests(unittest.TestCase):
         runner = FakeRunner("  verdict text  ")
         transcript = [{"speaker": "Bull Analyst", "message": "Opening"}]
 
-        verdict = debate.judge_debate("TSM", transcript, "fact-check report", runner=runner)
+        verdict = judge_debate("TSM", transcript, "fact-check report", runner=runner)
 
         self.assertEqual(verdict, "verdict text")
         call = runner.calls[0]
-        self.assertEqual(call["agent"].model, debate.JUDGE_MODEL)
+        self.assertEqual(call["agent"].model, workflow.JUDGE_MODEL)
         # Data is now accessed via tools — check instructions contain key rubric content
         self.assertIn("TSM", call["agent"].instructions)
         self.assertIn("Evidence verifiability / grounding", call["agent"].instructions)
@@ -91,9 +93,8 @@ class DebateTests(unittest.TestCase):
         )
         transcript = [{"speaker": "Bull Analyst", "message": "TSM price = 415.26"}]
 
-        import committee.agents.fact_checker as fc_module
         with patch.object(fc_module, "COMMON_BACKGROUND", "TSMC (TSM) Stock Analysis"):
-            report = debate.run_fact_checking("TSM valuation", transcript, runner)
+            report = fc_module.run_fact_checking("TSM valuation", transcript, runner)
 
         self.assertIn("TSM price = 415.26", report)
         self.assertIn("supported", report)
@@ -204,25 +205,31 @@ class DebateTests(unittest.TestCase):
         transcript = [{"speaker": "Bull Analyst", "message": "Opening"}]
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(debate, "RESULTS_DIR", Path(tmpdir)):
-                with patch.object(debate.console, "print"):
-                    debate.save_results(
+            with patch.object(workflow, "RESULTS_DIR", Path(tmpdir)):
+                with patch.object(workflow.console, "print"):
+                    workflow.save_results(
                         "TSM",
+                        None,
+                        "",
+                        "",
+                        "",
                         transcript,
+                        "## Fact-checking report",
                         "Verdict",
                         started_at,
-                        "## Fact-checking report",
                     )
 
             path = Path(tmpdir) / "20260516_123045.md"
             content = path.read_text(encoding="utf-8")
 
-        self.assertIn("# 投资委员会讨论记录", content)
+        self.assertIn("# Personal Action Memo", content)
         self.assertIn("**投资议题：** TSM", content)
         self.assertIn("### Bull Analyst", content)
         self.assertIn("Opening", content)
         self.assertIn("## Fact-checking report", content)
         self.assertIn("Verdict", content)
+        self.assertIn("## Decision Details", content)
+        self.assertIn("## Debate Details", content)
 
 
 if __name__ == "__main__":

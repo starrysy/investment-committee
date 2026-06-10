@@ -29,6 +29,7 @@ Important:
 - Do not automatically side with the bear.
 - Absence of evidence is not evidence of absence.
 - Missing evidence should reduce confidence or position size, not automatically produce a bearish verdict.
+- Treat "expected but not publicly evidenced" items as context for uncertainty, not as direct negative evidence.
 - If the evidence bundle or missing driver list does not contain a field, do not invent a specific value for it; treat it as a gap, not a fact.
 - You must NOT invent claims or sourcing not present in the provided evidence. If a number is not in the evidence bundle, do not cite it.
 - If risk is high but upside is also high, recommend smaller sizing rather than outright rejection.

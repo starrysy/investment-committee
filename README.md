@@ -26,7 +26,7 @@ Phase 6 — Personal Action Memo  Committee Chair synthesises everything → act
 | Agent | Role |
 |-------|------|
 | **Quant Analyst** | Fetches live price data; computes RSI, MACD, Bollinger Bands, VaR, CAPM alpha, Sharpe; runs peer comparison |
-| **Qual Analyst** | Builds a structured evidence bundle from yfinance and SEC EDGAR, then emits a qualitative report with filing coverage, extraction diagnostics, and news sentiment |
+| **Qual Analyst** | Builds a structured evidence bundle from yfinance, Alpha Vantage news sentiment, SEC EDGAR, and SEC Company Facts, then emits a qualitative report with filing coverage, extraction diagnostics, and news sentiment |
 | **Bull Analyst** | Argues the buy/add case; grounded in the research reports |
 | **Bear Analyst** | Argues the avoid/reduce case; grounded in the research reports |
 | **Risk Analyst** | CRO-style risk reviewer; classifies risks, maps them to sizing / triggers / confidence, and does not function as a third bearish voice |
@@ -54,6 +54,7 @@ Phase 6 — Personal Action Memo  Committee Chair synthesises everything → act
    cp .env.example .env
    # if [llm].provider = "deepseek", set DEEPSEEK_API_KEY=sk-...
    # if [llm].provider = "openai", set OPENAI_API_KEY=sk-...
+   # for Alpha Vantage news sentiment, set ALPHAVANTAGE_API_KEY=...
    ```
 
 ---
@@ -70,6 +71,16 @@ uv run python main.py TSM
 uv run python main.py AAPL
 uv run python main.py 0700
 uv run python main.py 0700.HK
+```
+
+### Research-only CLI
+
+Run just Phase 1 research for a ticker. The quant/qual output and evidence bundle are cached in `committee/data/cache/research/<TICKER>/`, and the full workflow will reuse that cache on later runs.
+
+```bash
+uv run python -m workflow.research NVDA
+uv run python -m workflow.research 0700.HK
+uv run python -m workflow.research -u NVDA
 ```
 
 ### Ticker + custom topic
@@ -142,14 +153,14 @@ base_url = ""
 api_key_env = "OPENAI_API_KEY"
 
 [models.deepseek]
-bull = "deepseek-reasoner"
-bear = "deepseek-reasoner"
-quant = "deepseek-chat"
-qual = "deepseek-chat"
-risk = "deepseek-reasoner"
-moderator = "deepseek-chat"
-judge = "deepseek-reasoner"
-fact_checker = "deepseek-chat"
+bull = "deepseek-v4-pro"
+bear = "deepseek-v4-pro"
+quant = "deepseek-v4-flash"
+qual = "deepseek-v4-flash"
+risk = "deepseek-v4-pro"
+moderator = "deepseek-v4-flash"
+judge = "deepseek-v4-pro"
+fact_checker = "deepseek-v4-flash"
 
 [models.openai]
 bull = "gpt-5.4-mini"
@@ -162,22 +173,22 @@ judge = "gpt-5.4"
 fact_checker = "gpt-4.1-mini"
 
 [analysts.bull]
-model = "deepseek-reasoner"
+model = "deepseek-v4-pro"
 background_file = "prompts/bull.md"   # analyst persona
 
 [analysts.bear]
-model = "deepseek-reasoner"
+model = "deepseek-v4-pro"
 background_file = "prompts/bear.md"
 
 [analysts.quant]
-model = "deepseek-chat"   # legacy fallback
+model = "deepseek-v4-flash"   # legacy fallback
 
 [analysts.qual]
-model = "deepseek-chat"   # legacy fallback
+model = "deepseek-v4-flash"   # legacy fallback
 
 [analysts.risk]
 name = "Risk Analyst"
-model = "deepseek-reasoner"  # legacy fallback
+model = "deepseek-v4-pro"  # legacy fallback
 background_file = "prompts/risk.md"
 
 [personal]
@@ -201,16 +212,17 @@ prefer_staggered_entries = true
 avoid_buying_if_thesis_depends_only_on_momentum = true
 
 [moderator]
-model = "deepseek-chat"   # legacy fallback
+model = "deepseek-v4-flash"   # legacy fallback
 
 [judge]
-model = "deepseek-reasoner"  # legacy fallback
+model = "deepseek-v4-pro"  # legacy fallback
 
 [debate]
 max_rounds = 1         # increase for deeper back-and-forth
 history_window = 8     # past messages each analyst sees
 results_dir = "results"
 common_background_file = "prompts/common.md"
+research_cache_mode = "latest"  # or "timestamped"
 
 [[portfolio.positions]]
 status = "long"
@@ -235,6 +247,11 @@ notes = "少量"
 ```
 
 `portfolio.positions` is converted into a short context string and passed to the Committee Chair so the final decision is interpreted correctly in context: if you already hold the name, `买入` means add / increase, `持有观望` means keep the existing size unchanged, and `减持` means reduce the current position.
+
+Quant and qual research are cached under `committee/data/cache/research/<TICKER>/`. Use `research_cache_mode = "latest"` to keep the current cache files hot, or `"timestamped"` to keep an audit copy of each run as well.
+The research cache is versioned, so older cache bundles are ignored after major evidence-surface changes and the research phase will rerun to refresh them.
+
+SEC Company Facts data is cached under `committee/data/cache/sec_companyfacts/`. Set `SEC_USER_AGENT` before running live SEC requests, and leave `SEC_COMPANYFACTS_OFFLINE=1` to force cache-only mode.
 
 ### Prompts
 
@@ -261,7 +278,7 @@ notes = "少量"
 
 **Quant report covers:** price history + moving averages, RSI, MACD, Bollinger Bands, drawdown, returns distribution, CAPM alpha/beta, VaR/CVaR, ADF stationarity, ARCH volatility clustering, peer fundamentals and return comparison, signal dashboard, overall verdict.
 
-**Qual report covers:** company overview, SEC filing coverage, SEC section extraction status, products and business model (from SEC 10-K / 10-Q when available), management team and compensation, institutional and insider ownership, key risk factors (from 10-K / 10-Q when available), MD&A highlights, recent news with sentiment scoring, evidence quality audit, qualitative signal scorecard.
+**Qual report covers:** company overview, SEC filing coverage, SEC section extraction status, products and business model (from SEC 10-K / 10-Q when available), management team and compensation, institutional and insider ownership, key risk factors (from 10-K / 10-Q when available), MD&A highlights, 8-K update coverage, recent news with sentiment scoring, evidence quality audit, qualitative signal scorecard.
 
 The two research bundles are merged, audited, then serialized into the shared background that Bull and Bear receive as context. Fact-check and the Committee Chair also consume the structured bundle directly.
 
@@ -328,7 +345,17 @@ The Committee Chair reads the structured evidence bundle plus all five inputs vi
 ```
 investment-committee/
 ├── main.py                        # CLI entrypoint — ticker detection + argument parsing
-├── workflow.py                    # six-phase pipeline orchestrator
+├── workflow/                      # six-phase pipeline package
+│   ├── __init__.py                # public workflow API and compatibility facade
+│   ├── cache.py                   # research cache helpers
+│   ├── memo.py                    # memo composition helpers
+│   ├── _shared.py                 # compatibility re-exports
+│   ├── orchestrator.py            # six-phase pipeline orchestrator
+│   ├── research.py                # Phase 1 research + cache
+│   ├── debate.py                 # Phase 3 debate module
+│   ├── risk.py                   # Phase 4 risk review
+│   ├── verification.py            # Phase 5 fact check
+│   └── decision.py                # Phase 6 memo + report persistence
 ├── config.py                      # loads settings.toml and prompt files
 ├── settings.toml                  # all model and workflow configuration
 ├── prompts/
@@ -336,6 +363,8 @@ investment-committee/
 │   ├── bear.md                    # bear analyst persona
 │   ├── risk.md                    # risk analyst persona
 │   └── common.md                  # optional shared background materials
+├── doc/
+│   └── evidence-surfacing.md       # evidence pipeline and analyst-facing surface
 ├── committee/
 │   ├── evidence.py                # EvidenceItem / EvidenceBundle core types
 │   ├── agents/
@@ -349,7 +378,7 @@ investment-committee/
 │   │   └── chair.py               # Committee Chair — scoring + Personal Action Memo (Phase 6)
 │   └── tools/
 │       ├── market_data.py         # DataFetcher — yfinance price/volume/peers
-│       ├── fundamentals.py        # QualDataFetcher — yfinance + SEC EDGAR 10-K
+│       ├── fundamentals.py        # QualDataFetcher — yfinance + SEC EDGAR 10-K / 10-Q / 8-K
 │       ├── calculations.py        # pure indicator functions (RSI, MACD, VaR, CAPM …)
 │       ├── quant_reporter.py      # QuantReporter — builds quant Markdown report
 │       └── qual_reporter.py       # QualReporter — builds qual Markdown report

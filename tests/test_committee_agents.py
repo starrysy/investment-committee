@@ -59,7 +59,7 @@ class CommitteeAgentTests(unittest.TestCase):
         self.assertIn("get_personal_policy", call["agent"].instructions)
         self.assertIn("执行约束", call["agent"].instructions)
         self.assertIn("不得把这些工具写成可执行建议", call["agent"].instructions)
-        self.assertIn("Evidence Audit Gate", call["agent"].instructions)
+        self.assertIn("证据缺口只降低置信度", call["agent"].instructions)
         self.assertIn("公司质量", call["agent"].instructions)
         self.assertIn("盈利持续性", call["agent"].instructions)
         self.assertIn("当前入场", call["agent"].instructions)
@@ -69,6 +69,30 @@ class CommitteeAgentTests(unittest.TestCase):
         self.assertIn("如果证据包或 missing_fundamental_drivers 列表里没有某个字段", call["agent"].instructions)
         self.assertGreater(len(call["agent"].tools), 0)
         self.assertEqual(call["max_turns"], 20)
+
+    def test_chair_instructions_can_omit_policy_context(self):
+        runner = FakeRunner("decision")
+
+        make_investment_decision(
+            "NVDA",
+            [],
+            "report",
+            [],
+            "quant",
+            "qual",
+            "No current position.",
+            risk_report="Risk review report",
+            personal_policy="",
+            include_personal_policy=False,
+            runner=runner,
+        )
+
+        call = runner.calls[0]
+        self.assertNotIn("get_personal_policy", call["agent"].instructions)
+        self.assertNotIn("个人组合政策", call["agent"].instructions)
+        self.assertNotIn("Policy Gates (pre-Chair)", call["agent"].instructions)
+        self.assertNotIn("Execution Constraints", call["agent"].instructions)
+        self.assertNotIn("Gate Evaluation", call["agent"].instructions)
 
     def test_chair_evidence_bundle_withholds_invalid_metrics_from_prompt_tools(self):
         bundle = EvidenceBundle(
@@ -192,7 +216,6 @@ class CommitteeAgentTests(unittest.TestCase):
             )
         )
 
-        self.assertIn("forward EPS 只有单一来源", call["agent"].instructions)
         self.assertNotIn('"forward_eps"', bundle_payload)
         self.assertIn("withheld from decisive prompt-facing evidence", item_payload)
 
@@ -356,8 +379,8 @@ class CommitteeAgentTests(unittest.TestCase):
             asset=ResolvedAsset(ticker="MU", display_name="Micron"),
             fundamental=FundamentalEvidence(
                 ticker="MU",
-                asset_subtype="semiconductor_memory_cyclical",
-                missing_drivers=["hbm_share", "inventory_cycle", "normalized_eps"],
+                asset_subtype="stock",
+                missing_drivers=["customer_concentration"],
             ),
         )
 
@@ -375,7 +398,7 @@ class CommitteeAgentTests(unittest.TestCase):
         )
 
         call = runner.calls[0]
-        self.assertIn("缺失的基础驱动列表：hbm_share / inventory_cycle / normalized_eps", call["agent"].instructions)
+        self.assertIn("缺失的基础驱动列表：customer_concentration", call["agent"].instructions)
         self.assertIn("如果证据包或 missing_fundamental_drivers 列表里没有某个字段", call["agent"].instructions)
 
     def test_final_decision_output_includes_metadata_line(self):

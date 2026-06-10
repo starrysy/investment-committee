@@ -99,7 +99,10 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             ],
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with (
+            patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
+            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+        ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
 
@@ -207,7 +210,10 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Semiconductors",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with (
+            patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
+            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+        ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
 
@@ -292,7 +298,10 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Semiconductors",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with (
+            patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
+            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+        ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
             metrics = reporter._metrics()
@@ -347,7 +356,10 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Semiconductors",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with (
+            patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
+            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+        ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
             report = reporter.build()
@@ -410,7 +422,10 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Semiconductors",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with (
+            patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
+            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+        ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
             report = reporter.build()
@@ -559,15 +574,15 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         fundamental = bundle.fundamental
         self.assertIsNotNone(fundamental)
-        self.assertEqual(fundamental.metrics["revenue_history"].source_type, "sec_filing")
-        self.assertEqual(fundamental.metrics["revenue_history"].source_name, "SEC EDGAR 10-Q")
-        self.assertEqual(fundamental.metrics["eps_history"].source_type, "sec_filing")
-        self.assertEqual(fundamental.metrics["capex"].source_type, "sec_filing")
-        self.assertEqual(fundamental.metrics["cash_and_debt"].source_type, "sec_filing")
-        self.assertEqual(fundamental.metrics["share_count"].source_type, "sec_filing")
+        self.assertEqual(fundamental.metrics["revenue_history"].source_type, "sec_companyfacts")
+        self.assertEqual(fundamental.metrics["revenue_history"].source_name, "sec_companyfacts")
+        self.assertEqual(fundamental.metrics["eps_history"].source_type, "sec_companyfacts")
+        self.assertEqual(fundamental.metrics["capex"].source_type, "sec_companyfacts")
+        self.assertEqual(fundamental.metrics["cash_and_debt"].source_type, "sec_companyfacts")
+        self.assertEqual(fundamental.metrics["share_count"].source_type, "sec_companyfacts")
         self.assertEqual(fundamental.metrics["inventory"].source_type, "sec_filing")
-        self.assertEqual(fundamental.metrics["revenue_growth"].source_type, "computed")
-        self.assertEqual(fundamental.metrics["revenue_growth"].source_name, "computed from SEC EDGAR 10-Q")
+        self.assertEqual(fundamental.metrics["revenue_growth"].source_type, "sec_companyfacts")
+        self.assertEqual(fundamental.metrics["revenue_growth"].source_name, "sec_companyfacts")
 
     def test_build_report_includes_fundamental_evidence_summary_near_top(self) -> None:
         hist = _make_history("2025-01-01", 120, 100.0, 0.2)
@@ -595,7 +610,10 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "customerConcentration": "Top 3 customers represent 58% of revenue",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with (
+            patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
+            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+        ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             report = reporter.build()
 
@@ -603,7 +621,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
         self.assertIn("Fundamental completeness", report)
         self.assertLess(report.index("Fundamental Evidence Summary"), report.index("Key Metrics Snapshot"))
         self.assertNotIn("DRAM/NAND", report)
-        self.assertIn("accelerator-platform names", report)
+        self.assertIn("Interpretation rule", report)
 
     def test_build_report_treats_ndx_as_index_benchmark(self) -> None:
         hist = _make_history("2025-01-01", 120, 16000.0, 8.0)
@@ -754,7 +772,10 @@ class QuantReporterFundamentalTests(unittest.TestCase):
             "industry": "Semiconductors",
         }
 
-        with patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
+        with (
+            patch("committee.tools.quant_reporter.build_sec_companyfacts_evidence", return_value=({}, {"enabled": False, "status": "unavailable"})),
+            patch("committee.tools.quant_reporter.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)),
+        ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             report = reporter.build()
 

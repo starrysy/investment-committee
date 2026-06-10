@@ -8,8 +8,8 @@ from committee.market_metadata import resolve_market_metadata
 class AssetRoutingTests(unittest.TestCase):
     def test_primary_template_is_shared_across_consumers(self):
         cases = {
-            "MU": "semiconductor_memory_cyclical",
-            "NVDA": "semiconductor_ai_accelerator_platform",
+            "MU": "stock",
+            "NVDA": "stock",
             "NWG.L": "uk_bank",
             "0700.HK": "hk_stock",
             "NDX": "index",

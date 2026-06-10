@@ -3,15 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-_EXPLICIT_US_TICKERS = {"AAPL", "NVDA"}
+_EXPLICIT_US_TICKERS = {"AAPL", "MU", "NVDA"}
 _EXPLICIT_LSE_TICKERS = {"BARC.L", "LLOY.L", "NWG.L"}
 _EXPLICIT_UK_BANK_TICKERS = {"BARC.L", "LLOY.L", "NWG.L"}
 _EXPLICIT_HK_TICKERS = {"0700.HK", "9988.HK"}
 _EXPLICIT_INDEX_TICKERS = {"NDX", "^NDX", ".NDX"}
 _EXPLICIT_ETF_TICKERS = {"CNDX", "CSPX", "EQQQ", "VUAG"}
-_EXPLICIT_ADR_TICKERS = {"ASML", "BABA", "TSM", "TSMC"}
-_NVDA_SUBTYPE = "semiconductor_ai_accelerator_platform"
-_TEMPLATE_PRIORITY = ("etf", "index", "uk_bank", "uk_stock", "hk_stock", "us_bank", "adr", _NVDA_SUBTYPE, "stock")
+_EXPLICIT_ADR_TICKERS = {"ASML", "BABA", "NVO", "SAP", "TSM", "TSMC"}
+_TEMPLATE_PRIORITY = ("etf", "index", "uk_bank", "uk_stock", "hk_stock", "us_bank", "adr", "stock")
 _REGULATORY_FRAMES = {
     "etf": "Exchange-traded fund",
     "index": "Benchmark index",
@@ -20,7 +19,6 @@ _REGULATORY_FRAMES = {
     "hk_stock": "HK-listed operating company",
     "us_bank": "US bank / SEC filer",
     "adr": "ADR / foreign issuer",
-    _NVDA_SUBTYPE: "Listed operating company",
     "stock": "Listed operating company",
 }
 _PRIMARY_SOURCE_FRAMES = {
@@ -31,7 +29,6 @@ _PRIMARY_SOURCE_FRAMES = {
     "hk_stock": "HKEX annual report / interim report / announcements",
     "us_bank": "SEC EDGAR 10-K / 10-Q",
     "adr": "20-F / 6-K / issuer disclosure",
-    _NVDA_SUBTYPE: "SEC EDGAR 10-K / 10-Q",
     "stock": "SEC EDGAR 10-K / 10-Q",
 }
 _TEMPLATE_FALLBACKS = {
@@ -42,7 +39,6 @@ _TEMPLATE_FALLBACKS = {
     "hk_stock": ("hk_stock",),
     "us_bank": ("us_bank", "stock"),
     "adr": ("adr", "stock"),
-    _NVDA_SUBTYPE: (_NVDA_SUBTYPE, "stock"),
     "stock": ("stock",),
 }
 
@@ -82,22 +78,6 @@ def looks_like_bank(info: dict[str, Any]) -> bool:
 
 def explicit_ticker_defaults(ticker: str) -> dict[str, str]:
     ticker = _text(ticker).upper()
-    if ticker == "MU":
-        return {
-            "exchange": "NMS",
-            "country": "usa",
-            "quote_currency": "USD",
-            "reporting_currency": "USD",
-            "market_template": "semiconductor_memory_cyclical",
-        }
-    if ticker == "NVDA":
-        return {
-            "exchange": "NMS",
-            "country": "usa",
-            "quote_currency": "USD",
-            "reporting_currency": "USD",
-            "market_template": _NVDA_SUBTYPE,
-        }
     if ticker in _EXPLICIT_US_TICKERS:
         return {
             "exchange": "NMS",
@@ -142,6 +122,8 @@ def explicit_ticker_defaults(ticker: str) -> dict[str, str]:
         country = {
             "ASML": "netherlands",
             "BABA": "china",
+            "NVO": "denmark",
+            "SAP": "germany",
             "TSM": "taiwan",
         }.get(ticker, "")
         return {

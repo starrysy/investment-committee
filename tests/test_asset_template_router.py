@@ -17,7 +17,7 @@ class AssetTemplateRouterTests(unittest.TestCase):
         self.assertEqual(market.regulatory_frame, routing.regulatory_frame)
         self.assertEqual(market.primary_source_frame, routing.primary_source_frame)
 
-    def test_mu_semis(self):
+    def test_mu_stock(self):
         self.assert_route(
             "MU",
             {
@@ -27,10 +27,10 @@ class AssetTemplateRouterTests(unittest.TestCase):
                 "sector": "Technology",
                 "industry": "Semiconductors",
             },
-            "semiconductor_memory_cyclical",
+            "stock",
         )
 
-    def test_nvda_ai_accelerator_platform(self):
+    def test_nvda_stock(self):
         self.assert_route(
             "NVDA",
             {
@@ -40,7 +40,7 @@ class AssetTemplateRouterTests(unittest.TestCase):
                 "sector": "Technology",
                 "industry": "Semiconductors",
             },
-            "semiconductor_ai_accelerator_platform",
+            "stock",
         )
 
     def test_nwg_uk_bank(self):
