@@ -8,7 +8,7 @@ import pandas as pd
 from committee.tools.quant_reporter.formatting import _d, _pct, _safe, _section, _sub, _table
 
 
-class _SectionsMixin:
+class _SectionsRenderMixin:
     def _header(self) -> str:
         h = self.hist
         name = _safe(self.info, "longName", self.ticker)
@@ -339,3 +339,29 @@ class _SectionsMixin:
               f"{price_only_note}"
         )
         return _section("14", "Investment Summary", body)
+
+    def build(self) -> str:
+        sections = [
+            self._header(),
+            self._fundamental_evidence_summary(),
+            self._metrics(),
+            self._valuation_context(),
+            self._banking_lens(),
+            self._price_history(),
+            self._returns(),
+            self._rsi(),
+            self._drawdown(),
+            self._analyst(),
+        ]
+        if self.peer_data:
+            sections.append(self._peers())
+        sections += [
+            self._time_series(),
+            self._candlestick(),
+            self._bollinger(),
+            self._macd(),
+            self._earnings(),
+            self._var(),
+            self._summary(),
+        ]
+        return "\n\n---\n\n".join(s.strip() for s in sections if s and s.strip())

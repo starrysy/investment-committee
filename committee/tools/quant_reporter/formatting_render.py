@@ -1,28 +1,12 @@
-"""Per-instance value/display formatting for the quant report."""
+"""Per-instance value/number formatting for the quant report (render layer)."""
 from __future__ import annotations
 
 from typing import Any
 
-from committee.asset_routing import resolve_asset_routing
-from committee.evidence import ResolvedAsset
 from committee.tools.quant_reporter.formatting import _safe
 
 
-class _FormattingMixin:
-    def _asset(self) -> ResolvedAsset:
-        routing = resolve_asset_routing(self.ticker, self.info)
-        return ResolvedAsset(
-            ticker=self.ticker,
-            display_name=str(_safe(self.info, "longName", _safe(self.info, "shortName", self.ticker))),
-            asset_type=routing.primary_template,
-            asset_templates=routing.asset_templates,
-            exchange=str(_safe(self.info, "exchange", "")),
-            currency=self.market.reporting_currency,
-            country=str(_safe(self.info, "country", "")),
-            sector=str(_safe(self.info, "sector", "")),
-            industry=str(_safe(self.info, "industry", "")),
-        )
-
+class _FormatRenderMixin:
     def _price(self, value: Any, decimals: int = 2) -> str:
         return self.units.price(value, decimals=decimals).display_value
 
@@ -88,20 +72,6 @@ class _FormattingMixin:
             negative_reference=eps,
             negative_display="N/A (negative EPS)",
         ).display_value
-
-    @staticmethod
-    def _source_types(*types: str | None) -> list[str]:
-        seen: list[str] = []
-        for source_type in types:
-            if not source_type:
-                continue
-            if source_type not in seen:
-                seen.append(source_type)
-        return seen
-
-    @staticmethod
-    def _periods(*periods: str | None) -> list[str]:
-        return [period for period in periods if period]
 
     def _index_52week_display(self, key: str, value: Any) -> str:
         if not self.market.has_template("index"):

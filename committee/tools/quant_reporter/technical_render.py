@@ -10,7 +10,7 @@ from committee.tools.quant_reporter.formatting import _d, _pct, _safe, _section,
 from committee.tools.unit_normalizer import UnitNormalizer
 
 
-class _TechnicalMixin:
+class _TechnicalRenderMixin:
     def _index_market_data_quality_checks(self) -> list[str]:
         if not self.market.has_template("index"):
             return []

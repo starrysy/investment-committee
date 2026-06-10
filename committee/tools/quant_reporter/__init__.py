@@ -12,16 +12,17 @@ from committee.evidence import EvidenceBundle, make_evidence_item
 from committee.market_metadata import resolve_market_metadata
 from committee.tools import calculations as ind
 from committee.tools.market_data import get_ticker, normalize_history_frame
+from committee.tools.quant_reporter.compute import _ComputeMixin
 from committee.tools.quant_reporter.formatting import _d, _pct, _safe, _section, _sub, _table  # noqa: F401  (re-exported for committee.tools.qual_reporter)
-from committee.tools.quant_reporter.formatting_mixin import _FormattingMixin
-from committee.tools.quant_reporter.fundamentals_mixin import _FundamentalsMixin
-from committee.tools.quant_reporter.sections_mixin import _SectionsMixin
-from committee.tools.quant_reporter.technical_mixin import _TechnicalMixin
+from committee.tools.quant_reporter.formatting_render import _FormatRenderMixin
+from committee.tools.quant_reporter.fundamentals_render import _FundamentalsRenderMixin
+from committee.tools.quant_reporter.sections_render import _SectionsRenderMixin
+from committee.tools.quant_reporter.technical_render import _TechnicalRenderMixin
 from committee.tools.sec_companyfacts import build_sec_companyfacts_evidence
 from committee.tools.unit_normalizer import UnitNormalizer
 
 
-class QuantReporter(_FormattingMixin, _TechnicalMixin, _FundamentalsMixin, _SectionsMixin):
+class QuantReporter(_ComputeMixin):
     def __init__(
         self,
         ticker: str,
@@ -223,27 +224,25 @@ class QuantReporter(_FormattingMixin, _TechnicalMixin, _FundamentalsMixin, _Sect
         )
 
     def build(self) -> str:
-        sections = [
-            self._header(),
-            self._fundamental_evidence_summary(),
-            self._metrics(),
-            self._valuation_context(),
-            self._banking_lens(),
-            self._price_history(),
-            self._returns(),
-            self._rsi(),
-            self._drawdown(),
-            self._analyst(),
-        ]
-        if self.peer_data:
-            sections.append(self._peers())
-        sections += [
-            self._time_series(),
-            self._candlestick(),
-            self._bollinger(),
-            self._macd(),
-            self._earnings(),
-            self._var(),
-            self._summary(),
-        ]
-        return "\n\n---\n\n".join(s.strip() for s in sections if s and s.strip())
+        """Render the full Markdown report (delegates to the render layer)."""
+        return QuantReportRenderer(self).build()
+
+
+class QuantReportRenderer(
+    _FormatRenderMixin,
+    _TechnicalRenderMixin,
+    _FundamentalsRenderMixin,
+    _SectionsRenderMixin,
+):
+    """Markdown rendering for a QuantReporter.
+
+    Holds the compute object and forwards unknown attributes (state + compute
+    methods) to it, so render methods read ``self.hist`` / ``self.units`` /
+    ``self._extract_fundamental_items()`` exactly as before.
+    """
+
+    def __init__(self, reporter: "QuantReporter"):
+        self._r = reporter
+
+    def __getattr__(self, name: str):
+        return getattr(self._r, name)
