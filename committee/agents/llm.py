@@ -6,7 +6,7 @@ underlying SDK can be swapped without touching every agent.
 """
 from __future__ import annotations
 
-from typing import Any, Protocol, Sequence
+from typing import Any, Protocol, Sequence, cast
 
 from agents import Agent, Runner, function_tool
 
@@ -16,10 +16,12 @@ __all__ = ["LLMRunner", "DEFAULT_RUNNER", "build_agent", "run_text", "function_t
 class LLMRunner(Protocol):
     """Anything that can run an SDK agent synchronously (the real ``Runner`` or a fake)."""
 
-    def run_sync(self, agent: Any, input: Any, *, max_turns: int) -> Any: ...
+    def run_sync(self, agent: Any, run_input: Any, /, *, max_turns: int) -> Any: ...
 
 
-DEFAULT_RUNNER: LLMRunner = Runner
+# ``Runner`` exposes ``run_sync`` as a classmethod, so the class itself satisfies the
+# protocol structurally; cast keeps that explicit for type checkers.
+DEFAULT_RUNNER: LLMRunner = cast(LLMRunner, Runner)
 
 
 def build_agent(name: str, instructions: str, model: str, tools: Sequence[Any] | None = None) -> Agent:

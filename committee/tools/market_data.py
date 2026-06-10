@@ -5,6 +5,15 @@ import pandas as pd
 import yfinance as yf
 
 
+def get_ticker(symbol: str) -> yf.Ticker:
+    """Single boundary for constructing a yfinance Ticker.
+
+    All ticker fetches across the tools layer go through here, so tests patch
+    one seam (``committee.tools.market_data.yf.Ticker``) instead of each module.
+    """
+    return yf.Ticker(symbol)
+
+
 def normalize_history_frame(frame: pd.DataFrame | None) -> pd.DataFrame:
     """Return a history frame with a timezone-naive DatetimeIndex when possible."""
     if frame is None or not isinstance(frame, pd.DataFrame):
@@ -27,7 +36,7 @@ class DataFetcher:
 
     def __init__(self, ticker: str, period: str = "2y"):
         self.ticker = ticker.upper()
-        self.t = yf.Ticker(self.ticker)
+        self.t = get_ticker(self.ticker)
         self.hist = self._fetch(period)
         self.info = self._safe_info()
 
@@ -49,7 +58,7 @@ class DataFetcher:
         result: dict = {}
         for p in peers:
             p = p.upper()
-            t = yf.Ticker(p)
+            t = get_ticker(p)
             try:
                 h = t.history(period="2y")
             except Exception:

@@ -6,6 +6,8 @@ import re
 import requests
 from bs4 import BeautifulSoup
 
+from committee.tools.http import http_get
+
 try:
     from pypdf import PdfReader
 except Exception:  # pragma: no cover - dependency is expected in normal runtime
@@ -48,7 +50,7 @@ def _is_pdf_url(url: str, content_type: str = "") -> bool:
 
 def _fetch_url(url: str) -> tuple[requests.Response | None, str]:
     try:
-        resp = requests.get(url, headers=_HEADERS, timeout=25)
+        resp = http_get(url, headers=_HEADERS, timeout=25)
         resp.raise_for_status()
         return resp, resp.headers.get("content-type", "")
     except Exception:

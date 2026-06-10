@@ -7,8 +7,6 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import urljoin, urlparse
 
-import requests
-import yfinance as yf
 from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from committee.evidence import EvidenceBundle, ResolvedAsset, make_evidence_item
@@ -17,6 +15,8 @@ from committee.tools.alpha_vantage_news import fetch_news_sentiment_with_metadat
 from committee.tools.fundamentals.documents import _HEADERS, _clean_text, _fetch_url, _html_soup_from_response, _is_pdf_url, _pdf_text_from_bytes, _sentiment
 from committee.tools.fundamentals.sec_sections import _extract_filing_sections, _score_coverage
 from committee.tools.fundamentals.uk_disclosure import _extract_uk_disclosure_sections
+from committee.tools.http import http_get
+from committee.tools.market_data import get_ticker
 from config import NEWS_LIMIT as _NEWS_LIMIT
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
@@ -141,7 +141,7 @@ class QualEvidenceBundle:
 
 def _get_cik(ticker: str) -> Optional[str]:
     try:
-        resp = requests.get(
+        resp = http_get(
             "https://www.sec.gov/files/company_tickers.json",
             headers=_HEADERS, timeout=15,
         )
@@ -156,7 +156,7 @@ def _get_cik(ticker: str) -> Optional[str]:
 def _get_latest_filing(cik: str, target_form: str) -> Optional[dict]:
     try:
         cik_padded = cik.zfill(10)
-        resp = requests.get(
+        resp = http_get(
             f"https://data.sec.gov/submissions/CIK{cik_padded}.json",
             headers=_HEADERS, timeout=15,
         )
@@ -199,7 +199,7 @@ def _download_filing(cik: str, filing: dict) -> Optional[BeautifulSoup]:
         f"{filing['accession_clean']}/{filing['primary_doc']}"
     )
     try:
-        resp = requests.get(url, headers=_HEADERS, timeout=30)
+        resp = http_get(url, headers=_HEADERS, timeout=30)
         resp.raise_for_status()
         return BeautifulSoup(resp.content, "lxml")
     except Exception:
@@ -213,7 +213,7 @@ class QualDataFetcher:
 
     def __init__(self, ticker: str):
         self.ticker = ticker.upper()
-        self.t = yf.Ticker(self.ticker)
+        self.t = get_ticker(self.ticker)
         try:
             self.info: dict = self.t.info or {}
         except Exception:

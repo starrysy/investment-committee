@@ -27,7 +27,7 @@ class _FakeADRTicker:
 
 
 def _adr_fetcher(ticker: str = "TSM") -> QualDataFetcher:
-    with patch("committee.tools.fundamentals.yf.Ticker", return_value=_FakeADRTicker()):
+    with patch("committee.tools.market_data.yf.Ticker", return_value=_FakeADRTicker()):
         return QualDataFetcher(ticker)
 
 
