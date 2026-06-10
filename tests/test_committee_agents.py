@@ -6,7 +6,7 @@ from unittest.mock import patch
 import config as config_module
 from committee.agents import RiskAnalyst, build_fact_check_report, judge_debate, make_investment_decision
 from committee.evidence import EvidenceBundle, FundamentalEvidence, ResolvedAsset, build_portfolio_bundle, make_evidence_item
-from committee.portfolio_policy import build_portfolio_policy_summary
+from committee.portfolio_policy_render import build_portfolio_policy_summary
 
 
 class FakeResult:

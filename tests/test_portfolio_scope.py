@@ -1,7 +1,7 @@
 import unittest
 
 import config as config_module
-from committee.portfolio_policy import build_portfolio_policy_summary
+from committee.portfolio_policy_render import build_portfolio_policy_summary
 
 
 class PortfolioScopeConfigTests(unittest.TestCase):
