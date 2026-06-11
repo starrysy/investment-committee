@@ -17,7 +17,7 @@ from committee.tools.fundamentals.sec_sections import _extract_filing_sections, 
 from committee.tools.fundamentals.uk_disclosure import _extract_uk_disclosure_sections
 from committee.tools.http import http_get
 from committee.tools.market_data import get_ticker
-from config import NEWS_LIMIT as _NEWS_LIMIT
+from config import get_settings
 
 warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
@@ -475,7 +475,7 @@ class QualDataFetcher:
 
     def news(self, max_items: int | None = None) -> list[dict]:
         if max_items is None:
-            max_items = _NEWS_LIMIT
+            max_items = get_settings().news_limit
         try:
             items = self.t.news or []
         except Exception:
@@ -513,7 +513,7 @@ class QualDataFetcher:
                 "url":             content.get("url", ""),
             })
 
-        alpha_items, alpha_diag = fetch_news_sentiment_with_metadata(self.ticker, limit=max(max_items, _NEWS_LIMIT))
+        alpha_items, alpha_diag = fetch_news_sentiment_with_metadata(self.ticker, limit=max(max_items, get_settings().news_limit))
         self._alpha_vantage_news_diagnostics = alpha_diag
 
         def _dedupe_key(entry: dict[str, Any]) -> tuple[str, str, str]:

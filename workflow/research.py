@@ -15,19 +15,7 @@ from rich.status import Status
 from committee.agents import QualAnalyst, QuantAnalyst
 from committee.evidence import EvidenceBundle, build_evidence_audit, build_portfolio_bundle, render_evidence_audit
 from committee.market_metadata import resolve_market_metadata
-from config import (
-    PORTFOLIO_POSITION,
-    PORTFOLIO_POSITION_CONTEXT,
-    PORTFOLIO_POSITIONS,
-    PORTFOLIO_SCOPE,
-    QUAL_MODEL,
-    QUANT_MODEL,
-    RESEARCH_CACHE_DIR,
-    RESEARCH_CACHE_MODE,
-    ensure_active_llm_api_key,
-    format_llm_preflight,
-    refresh_llm_runtime_environment,
-)
+from config import ensure_active_llm_api_key, format_llm_preflight, get_settings, refresh_llm_runtime_environment
 
 from .cache import load_research_cache, normalize_research_cache_mode, research_cache_dir, save_research_cache
 
@@ -117,10 +105,10 @@ def run_research_phase(
             asset_bundle = asset_bundle.merge(
                 build_portfolio_bundle(
                     asset_bundle.asset,
-                    PORTFOLIO_POSITIONS,
-                    PORTFOLIO_POSITION_CONTEXT,
-                    current_position=PORTFOLIO_POSITION,
-                    portfolio_scope=PORTFOLIO_SCOPE,
+                    get_settings().portfolio_positions,
+                    get_settings().portfolio_position_context,
+                    current_position=get_settings().portfolio_position,
+                    portfolio_scope=get_settings().portfolio_scope,
                 )
             )
         asset_bundle.diagnostics["evidence_audit"] = build_evidence_audit(asset_bundle)
@@ -190,10 +178,10 @@ def main(argv: list[str] | None = None) -> int:
         args.ticker,
         unconstrained=args.unconstrained,
         console=console,
-        quant_model=QUANT_MODEL,
-        qual_model=QUAL_MODEL,
-        research_cache_dir_base=RESEARCH_CACHE_DIR,
-        research_cache_mode=RESEARCH_CACHE_MODE,
+        quant_model=get_settings().quant_model,
+        qual_model=get_settings().qual_model,
+        research_cache_dir_base=get_settings().research_cache_dir,
+        research_cache_mode=get_settings().research_cache_mode,
     )
     return 0
 

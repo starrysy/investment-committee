@@ -1,7 +1,6 @@
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import config as config_module
 from committee.agents import RiskAnalyst, build_fact_check_report, judge_debate, make_investment_decision
@@ -235,7 +234,7 @@ class CommitteeAgentTests(unittest.TestCase):
             },
         )
 
-        analyst = RiskAnalyst(model=config_module.RISK_MODEL, runner=runner)
+        analyst = RiskAnalyst(model=config_module.get_settings().risk_model, runner=runner)
         analyst.review(
             topic="NVDA",
             transcript=[{"speaker": "Bull Analyst", "message": "Opening"}],
@@ -473,8 +472,7 @@ class CommitteeAgentTests(unittest.TestCase):
             }
         }
 
-        with patch.object(config_module, "_data", sample_data):
-            context = config_module._load_portfolio_position_context()
+        context = config_module._portfolio.load_portfolio_position_context(sample_data)
 
         self.assertIn("NVDA", context)
         self.assertIn("TSLA", context)
@@ -483,18 +481,18 @@ class CommitteeAgentTests(unittest.TestCase):
         self.assertIn("市值约 £500.00", context)
 
     def test_personal_policy_context_includes_guardrails(self):
-        self.assertIn("Personal Portfolio Policy", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Max single stock weight", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Max initial new position weight: 1.0%", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Max single stock weight: 5.0%", config_module.PERSONAL_POLICY_CONTEXT)
+        self.assertIn("Personal Portfolio Policy", config_module.get_settings().personal_policy_context)
+        self.assertIn("Max single stock weight", config_module.get_settings().personal_policy_context)
+        self.assertIn("Max initial new position weight: 1.0%", config_module.get_settings().personal_policy_context)
+        self.assertIn("Max single stock weight: 5.0%", config_module.get_settings().personal_policy_context)
 
         triggered_summary = build_portfolio_policy_summary(
             [
                 {"status": "long", "symbol": "NVDA", "notes": "semiconductor"},
                 {"status": "long", "symbol": "AMD", "notes": "semiconductor"},
             ],
-            config_module.PERSONAL_POLICY,
-            config_module.EXECUTION_CONFIG,
+            config_module.get_settings().personal_policy,
+            config_module.get_settings().execution_config,
         )
 
         self.assertIn("Portfolio Guardrails", triggered_summary)

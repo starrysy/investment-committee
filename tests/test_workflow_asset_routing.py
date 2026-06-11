@@ -225,6 +225,7 @@ agents_stub.Runner = _DummyRunner
 agents_stub.function_tool = _function_tool
 sys.modules.setdefault("agents", agents_stub)
 
+import config
 import workflow
 from committee.evidence import EvidenceBundle, FundamentalEvidence, ResolvedAsset, make_evidence_item
 from committee.market_metadata import resolve_market_metadata
@@ -283,11 +284,11 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
 
         self.assertEqual(len(recorded_analysts), 2)
         for analyst in recorded_analysts:
-            if analyst["name"] == workflow.BULL_ANALYST_NAME:
-                self.assertEqual(analyst["background"], workflow.BULL_BACKGROUND)
+            if analyst["name"] == config.get_settings().bull_analyst_name:
+                self.assertEqual(analyst["background"], config.get_settings().bull_background)
             else:
-                self.assertEqual(analyst["background"], workflow.BEAR_BACKGROUND)
-            self.assertEqual(analyst["common_background"], workflow.PERSONAL_POLICY_CONTEXT)
+                self.assertEqual(analyst["background"], config.get_settings().bear_background)
+            self.assertEqual(analyst["common_background"], config.get_settings().personal_policy_context)
             self.assertNotIn("SEC", analyst["common_background"])
             self.assertNotIn("market data", analyst["common_background"].lower())
             self.assertEqual(analyst["topic"], topic)

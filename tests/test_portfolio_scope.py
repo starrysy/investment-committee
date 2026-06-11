@@ -6,7 +6,7 @@ from committee.portfolio_policy_render import build_portfolio_policy_summary
 
 class PortfolioScopeConfigTests(unittest.TestCase):
     def test_portfolio_scope_loaded_from_settings(self):
-        scope = config_module.PORTFOLIO_SCOPE
+        scope = config_module.get_settings().portfolio_scope
 
         self.assertEqual(scope["scope"], "declared_positions_only")
         self.assertFalse(scope["cash_included"])
@@ -15,9 +15,9 @@ class PortfolioScopeConfigTests(unittest.TestCase):
         self.assertEqual(scope["accounts_included"], ["GIA"])
 
     def test_declared_positions_only(self):
-        self.assertIn("Portfolio scope: based on declared positions only", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Sizing confidence: indicative only", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertNotIn("exact GBP sizing allowed", config_module.PERSONAL_POLICY_CONTEXT)
+        self.assertIn("Portfolio scope: based on declared positions only", config_module.get_settings().personal_policy_context)
+        self.assertIn("Sizing confidence: indicative only", config_module.get_settings().personal_policy_context)
+        self.assertNotIn("exact GBP sizing allowed", config_module.get_settings().personal_policy_context)
 
     def test_declared_positions_only_summary_remains_indicative(self):
         summary = build_portfolio_policy_summary(
@@ -60,20 +60,20 @@ class PortfolioScopeConfigTests(unittest.TestCase):
         self.assertNotIn("exact GBP sizing allowed", summary)
 
     def test_personal_policy_context_mentions_declared_scope(self):
-        self.assertIn("Portfolio Scope", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Portfolio scope: based on declared positions only", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Cash included: No", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Total portfolio value known: No", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Accounts included: GIA", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Sizing confidence: indicative only", config_module.PERSONAL_POLICY_CONTEXT)
+        self.assertIn("Portfolio Scope", config_module.get_settings().personal_policy_context)
+        self.assertIn("Portfolio scope: based on declared positions only", config_module.get_settings().personal_policy_context)
+        self.assertIn("Cash included: No", config_module.get_settings().personal_policy_context)
+        self.assertIn("Total portfolio value known: No", config_module.get_settings().personal_policy_context)
+        self.assertIn("Accounts included: GIA", config_module.get_settings().personal_policy_context)
+        self.assertIn("Sizing confidence: indicative only", config_module.get_settings().personal_policy_context)
         self.assertIn(
             "Concentration notes below are based on the declared positions snapshot only.",
-            config_module.PERSONAL_POLICY_CONTEXT,
+            config_module.get_settings().personal_policy_context,
         )
-        self.assertNotIn("your full portfolio is 100% AI", config_module.PERSONAL_POLICY_CONTEXT)
+        self.assertNotIn("your full portfolio is 100% AI", config_module.get_settings().personal_policy_context)
         self.assertIn(
             "Portfolio scope is based on declared positions only; use indicative sizing until the full portfolio value is known.",
-            config_module.PERSONAL_POLICY_CONTEXT,
+            config_module.get_settings().personal_policy_context,
         )
 
     def test_full_portfolio_with_known_value_allows_exact_sizing(self):

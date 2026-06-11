@@ -22,7 +22,7 @@ class FakeRunner:
 class AnalystAgentTests(unittest.TestCase):
     def test_all_system_prompts_include_private_analysis_framework(self):
         runner = FakeRunner()
-        agent = AnalystAgent("Bull Analyst", config_module.BULL_MODEL, "BULL", "TSM", runner=runner)
+        agent = AnalystAgent("Bull Analyst", config_module.get_settings().bull_model, "BULL", "TSM", runner=runner)
         invalid_metric_rule = "如果材料中的某个基础财务指标被标记为 invalid / Invalid"
         yfinance_decisive_rule = "如果基础财务指标只来自 yfinance snapshot"
         forward_eps_rule = "forward EPS 只有单一来源"
@@ -57,36 +57,36 @@ class AnalystAgentTests(unittest.TestCase):
 
     def test_rejects_invalid_stance(self):
         with self.assertRaisesRegex(ValueError, "stance must be"):
-            AnalystAgent("Bull Analyst", config_module.BULL_MODEL, "MAYBE", "TSM")
+            AnalystAgent("Bull Analyst", config_module.get_settings().bull_model, "MAYBE", "TSM")
 
     def test_open_uses_configured_model_and_records_reply(self):
         runner = FakeRunner()
-        agent = AnalystAgent("Bull Analyst", config_module.BULL_MODEL, "BULL", "TSM", runner=runner)
+        agent = AnalystAgent("Bull Analyst", config_module.get_settings().bull_model, "BULL", "TSM", runner=runner)
 
         reply = agent.open()
 
         self.assertEqual(reply, "reply 1")
-        self.assertEqual(runner.calls[0]["agent"].model, config_module.BULL_MODEL)
+        self.assertEqual(runner.calls[0]["agent"].model, config_module.get_settings().bull_model)
         self.assertIn("Bull Analyst", runner.calls[0]["agent"].name)
         self.assertEqual(runner.calls[0]["max_turns"], 1)
         self.assertEqual(agent.history, [{"role": "assistant", "content": "reply 1"}])
 
     def test_respond_includes_opponent_message_and_updates_history(self):
         runner = FakeRunner()
-        agent = AnalystAgent("Bear Analyst", config_module.BEAR_MODEL, "BEAR", "TSM", runner=runner)
+        agent = AnalystAgent("Bear Analyst", config_module.get_settings().bear_model, "BEAR", "TSM", runner=runner)
 
         reply = agent.respond("Bull valuation claim")
 
         self.assertEqual(reply, "reply 1")
         call = runner.calls[0]
-        self.assertEqual(call["agent"].model, config_module.BEAR_MODEL)
+        self.assertEqual(call["agent"].model, config_module.get_settings().bear_model)
         self.assertIn("Bull valuation claim", call["input"][-1]["content"])
         self.assertEqual(agent.history[-2]["role"], "user")
         self.assertEqual(agent.history[-1], {"role": "assistant", "content": "reply 1"})
 
     def test_close_uses_transcript_prompt_and_updates_history(self):
         runner = FakeRunner()
-        agent = AnalystAgent("Bull Analyst", config_module.BULL_MODEL, "BULL", "TSM", runner=runner)
+        agent = AnalystAgent("Bull Analyst", config_module.get_settings().bull_model, "BULL", "TSM", runner=runner)
 
         reply = agent.close("[Bull Analyst]: opening")
 
@@ -99,7 +99,7 @@ class AnalystAgentTests(unittest.TestCase):
         runner = FakeRunner()
         agent = AnalystAgent(
             "Bull Analyst",
-            config_module.BULL_MODEL,
+            config_module.get_settings().bull_model,
             "BULL",
             "NVDA",
             background="",
@@ -120,7 +120,7 @@ class AnalystAgentTests(unittest.TestCase):
 class RiskAnalystTests(unittest.TestCase):
     def test_risk_prompt_frames_role_as_cro_not_bear(self):
         runner = FakeRunner()
-        analyst = RiskAnalyst(model=config_module.RISK_MODEL, runner=runner)
+        analyst = RiskAnalyst(model=config_module.get_settings().risk_model, runner=runner)
         bundle = EvidenceBundle(
             asset=ResolvedAsset(ticker="MU", display_name="Micron"),
             quant={
@@ -147,7 +147,7 @@ class RiskAnalystTests(unittest.TestCase):
 
         self.assertEqual(reply, "reply 1")
         call = runner.calls[0]
-        self.assertEqual(call["agent"].model, config_module.RISK_MODEL)
+        self.assertEqual(call["agent"].model, config_module.get_settings().risk_model)
         self.assertIn("Risk Analyst", call["agent"].name)
         self.assertIn("你的职责不是站在空头一边", call["agent"].instructions)
         self.assertIn("Missing evidence should reduce confidence", call["agent"].instructions)

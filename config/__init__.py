@@ -1,64 +1,149 @@
-"""Configuration facade.
+"""Typed configuration.
 
-Importing ``config`` parses ``settings.toml`` once (cheap, no network) and
-nothing else: no environment mutation, no prompt-file reads, no policy assembly.
-Those happen lazily on first attribute access (see :func:`__getattr__`) or when a
-function is explicitly called. This keeps ``import config`` side-effect-free and
-test-friendly while preserving the historical ``config.NAME`` public API.
+``import config`` is side-effect-free: it only wires up the loaders. The settings
+table (``settings.toml`` parse, prompt-file reads, policy assembly) is built lazily
+on the first :func:`get_settings` call and cached. Consumers read fields off the
+frozen :class:`Settings` object (``get_settings().quant_model``); tests can inject a
+table with :func:`reload_settings`.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+
+from committee import execution as _execution_rules
 
 from . import _settings
 from . import execution as _execution
 from . import llm as _llm
 from . import portfolio as _portfolio
 
-# Single eager read: the parsed settings table. Kept as a real module global so
-# tests can ``patch.object(config, "_data", ...)`` and have the loaders below see
-# the patched value at call time.
-_data: dict[str, Any] = _settings.load_settings()
+
+@dataclass(frozen=True)
+class Settings:
+    llm_provider: str
+    llm_base_url: str
+    active_api_key_env: str
+    openai_api_key_env: str
+    deepseek_api_key_env: str
+    bull_analyst_name: str
+    bull_model: str
+    bull_background: str
+    bear_analyst_name: str
+    bear_model: str
+    bear_background: str
+    quant_model: str
+    qual_model: str
+    risk_analyst_name: str
+    risk_model: str
+    risk_background: str
+    moderator_model: str
+    judge_model: str
+    fact_checker_model: str
+    news_limit: int
+    max_rounds: int
+    history_window: int
+    results_dir: Path
+    common_background: str
+    personal_policy: dict[str, Any]
+    portfolio_scope: dict[str, Any]
+    execution_config: dict[str, Any]
+    research_cache_mode: str
+    research_cache_dir: Path
+    portfolio_position: dict[str, Any]
+    portfolio_positions: list[dict[str, Any]]
+    portfolio_position_context: str
+    personal_policy_context: str
+    fired_policy_gates_json: str
 
 
-def _value(name: str) -> Any:
-    """Fetch a lazy constant from inside a function (bare-name globals do not
-    trigger module ``__getattr__``)."""
-    try:
-        return globals()[name]
-    except KeyError:
-        return __getattr__(name)
+def build_settings(data: dict[str, Any]) -> Settings:
+    """Assemble a :class:`Settings` from a parsed settings table."""
+    provider = _llm.resolve_provider(data)
+    execution_config = _execution.load_execution_config(data)
+    has_risk = "risk" in data.get("analysts", {})
+    return Settings(
+        llm_provider=provider,
+        llm_base_url=_llm.resolve_provider_base_url(data, provider),
+        active_api_key_env=_llm.resolve_provider_api_key_env(data, provider),
+        openai_api_key_env="OPENAI_API_KEY",
+        deepseek_api_key_env="DEEPSEEK_API_KEY",
+        bull_analyst_name=data["analysts"]["bull"]["name"],
+        bull_model=_llm.resolve_model(data, provider, "bull", "deepseek-v4-pro"),
+        bull_background=_settings.load_background(data, "bull"),
+        bear_analyst_name=data["analysts"]["bear"]["name"],
+        bear_model=_llm.resolve_model(data, provider, "bear", "deepseek-v4-pro"),
+        bear_background=_settings.load_background(data, "bear"),
+        quant_model=_llm.resolve_model(data, provider, "quant", "deepseek-v4-flash"),
+        qual_model=_llm.resolve_model(data, provider, "qual", "deepseek-v4-flash"),
+        risk_analyst_name=data["analysts"].get("risk", {}).get("name", "Risk Analyst"),
+        risk_model=_llm.resolve_model(data, provider, "risk", "deepseek-v4-pro"),
+        risk_background=_settings.load_background(data, "risk") if has_risk else "",
+        moderator_model=_llm.resolve_model(data, provider, "moderator", "deepseek-v4-flash"),
+        judge_model=_llm.resolve_model(data, provider, "judge", "deepseek-v4-pro"),
+        fact_checker_model=_llm.resolve_model(data, provider, "fact_checker", "deepseek-v4-flash"),
+        news_limit=max(1, int(data.get("news", {}).get("news_limit", 50))),
+        max_rounds=data["debate"]["max_rounds"],
+        history_window=data["debate"]["history_window"],
+        results_dir=Path(data["debate"]["results_dir"]),
+        common_background=_settings.load_common_background(data),
+        personal_policy=_portfolio.load_personal_policy(data),
+        portfolio_scope=_portfolio.load_portfolio_scope(data),
+        execution_config=execution_config,
+        research_cache_mode=_execution.load_research_cache_mode(data),
+        research_cache_dir=_settings.PROJECT_ROOT / "committee/data/cache/research",
+        portfolio_position=_portfolio.load_portfolio_position(data),
+        portfolio_positions=_portfolio.load_portfolio_positions(data),
+        portfolio_position_context=_portfolio.load_portfolio_position_context(data),
+        personal_policy_context=_portfolio.load_personal_policy_context(data, execution_config),
+        fired_policy_gates_json=_portfolio.load_fired_policy_gates_json(data, execution_config),
+    )
+
+
+_cache: Settings | None = None
+
+
+def get_settings() -> Settings:
+    """Return the cached settings, building them from ``settings.toml`` on first use."""
+    global _cache
+    if _cache is None:
+        _cache = build_settings(_settings.load_settings())
+    return _cache
+
+
+def reload_settings(data: dict[str, Any] | None = None) -> Settings:
+    """Rebuild and cache settings (from ``data`` if given, else ``settings.toml``)."""
+    global _cache
+    _cache = build_settings(data if data is not None else _settings.load_settings())
+    return _cache
 
 
 # ── Runtime LLM environment (explicit, never at import) ────────────────────────
 def refresh_llm_runtime_environment() -> None:
     """Re-apply the active provider settings (e.g. after ``.env`` is loaded)."""
-    provider = _llm.resolve_provider(_data)
-    _llm.configure_runtime_environment(
-        provider,
-        _llm.resolve_provider_base_url(_data, provider),
-        _llm.resolve_provider_api_key_env(_data, provider),
-    )
+    s = get_settings()
+    _llm.configure_runtime_environment(s.llm_provider, s.llm_base_url, s.active_api_key_env)
 
 
 def get_active_llm_api_key() -> str:
-    return _llm.get_active_api_key(_value("ACTIVE_API_KEY_ENV"))
+    return _llm.get_active_api_key(get_settings().active_api_key_env)
 
 
 def ensure_active_llm_api_key() -> None:
     if not get_active_llm_api_key():
+        s = get_settings()
         raise RuntimeError(
-            f"Missing required environment variable for {_value('LLM_PROVIDER')}: "
-            f"{_value('ACTIVE_API_KEY_ENV')}"
+            f"Missing required environment variable for {s.llm_provider}: {s.active_api_key_env}"
         )
 
 
 def get_llm_preflight() -> dict[str, str]:
+    s = get_settings()
     return {
-        "provider": _value("LLM_PROVIDER"),
-        "base_url": _value("LLM_BASE_URL") or "(default)",
-        "api_key_env": _value("ACTIVE_API_KEY_ENV"),
+        "provider": s.llm_provider,
+        "base_url": s.llm_base_url or "(default)",
+        "api_key_env": s.active_api_key_env,
     }
 
 
@@ -71,9 +156,9 @@ def format_llm_preflight() -> str:
     )
 
 
-# ── Execution rule wrappers bound to the active EXECUTION_CONFIG ────────────────
+# ── Execution rule wrappers bound to the active execution config ───────────────
 def execution_order_meets_minimum(order_value_gbp: Any, execution: dict[str, Any] | None = None) -> bool:
-    return _execution_rules.order_meets_minimum(order_value_gbp, execution or _value("EXECUTION_CONFIG"))
+    return _execution_rules.order_meets_minimum(order_value_gbp, execution or get_settings().execution_config)
 
 
 def execution_order_can_afford_one_share(
@@ -82,72 +167,9 @@ def execution_order_can_afford_one_share(
     execution: dict[str, Any] | None = None,
 ) -> bool:
     return _execution_rules.order_can_afford_one_share(
-        order_value_gbp, share_price_gbp, execution or _value("EXECUTION_CONFIG")
+        order_value_gbp, share_price_gbp, execution or get_settings().execution_config
     )
 
 
 def execution_instrument_is_allowed(instrument_kind: Any, execution: dict[str, Any] | None = None) -> bool:
-    return _execution_rules.instrument_is_allowed(instrument_kind, execution or _value("EXECUTION_CONFIG"))
-
-
-# Imported here (not at top) only to keep the wrapper bodies readable.
-from committee import execution as _execution_rules  # noqa: E402
-
-
-# ── Legacy private accessors still referenced by tests ─────────────────────────
-def _load_portfolio_position_context() -> str:
-    return _portfolio.load_portfolio_position_context(_data)
-
-
-# ── Lazy module constants ──────────────────────────────────────────────────────
-_LAZY: dict[str, Callable[[], Any]] = {
-    "LLM_PROVIDER": lambda: _llm.resolve_provider(_data),
-    "LLM_BASE_URL": lambda: _llm.resolve_provider_base_url(_data, _value("LLM_PROVIDER")),
-    "ACTIVE_API_KEY_ENV": lambda: _llm.resolve_provider_api_key_env(_data, _value("LLM_PROVIDER")),
-    "OPENAI_API_KEY_ENV": lambda: "OPENAI_API_KEY",
-    "DEEPSEEK_API_KEY_ENV": lambda: "DEEPSEEK_API_KEY",
-    "BULL_ANALYST_NAME": lambda: _data["analysts"]["bull"]["name"],
-    "BULL_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "bull", "deepseek-v4-pro"),
-    "BULL_BACKGROUND": lambda: _settings.load_background(_data, "bull"),
-    "BEAR_ANALYST_NAME": lambda: _data["analysts"]["bear"]["name"],
-    "BEAR_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "bear", "deepseek-v4-pro"),
-    "BEAR_BACKGROUND": lambda: _settings.load_background(_data, "bear"),
-    "QUANT_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "quant", "deepseek-v4-flash"),
-    "QUAL_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "qual", "deepseek-v4-flash"),
-    "RISK_ANALYST_NAME": lambda: _data["analysts"].get("risk", {}).get("name", "Risk Analyst"),
-    "RISK_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "risk", "deepseek-v4-pro"),
-    "RISK_BACKGROUND": lambda: (
-        _settings.load_background(_data, "risk") if "risk" in _data.get("analysts", {}) else ""
-    ),
-    "MODERATOR_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "moderator", "deepseek-v4-flash"),
-    "JUDGE_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "judge", "deepseek-v4-pro"),
-    "FACT_CHECKER_MODEL": lambda: _llm.resolve_model(_data, _value("LLM_PROVIDER"), "fact_checker", "deepseek-v4-flash"),
-    "NEWS_LIMIT": lambda: max(1, int(_data.get("news", {}).get("news_limit", 50))),
-    "MAX_ROUNDS": lambda: _data["debate"]["max_rounds"],
-    "HISTORY_WINDOW": lambda: _data["debate"]["history_window"],
-    "RESULTS_DIR": lambda: Path(_data["debate"]["results_dir"]),
-    "COMMON_BACKGROUND": lambda: _settings.load_common_background(_data),
-    "PERSONAL_POLICY": lambda: _portfolio.load_personal_policy(_data),
-    "PORTFOLIO_SCOPE": lambda: _portfolio.load_portfolio_scope(_data),
-    "EXECUTION_CONFIG": lambda: _execution.load_execution_config(_data),
-    "RESEARCH_CACHE_MODE": lambda: _execution.load_research_cache_mode(_data),
-    "RESEARCH_CACHE_DIR": lambda: _settings.PROJECT_ROOT / "committee/data/cache/research",
-    "PORTFOLIO_POSITION": lambda: _portfolio.load_portfolio_position(_data),
-    "PORTFOLIO_POSITIONS": lambda: _portfolio.load_portfolio_positions(_data),
-    "PORTFOLIO_POSITION_CONTEXT": lambda: _portfolio.load_portfolio_position_context(_data),
-    "PERSONAL_POLICY_CONTEXT": lambda: _portfolio.load_personal_policy_context(_data, _value("EXECUTION_CONFIG")),
-    "FIRED_POLICY_GATES_JSON": lambda: _portfolio.load_fired_policy_gates_json(_data, _value("EXECUTION_CONFIG")),
-}
-
-
-def __getattr__(name: str) -> Any:
-    loader = _LAZY.get(name)
-    if loader is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = loader()
-    globals()[name] = value  # cache so subsequent access is a direct global lookup
-    return value
-
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | set(_LAZY))
+    return _execution_rules.instrument_is_allowed(instrument_kind, execution or get_settings().execution_config)
