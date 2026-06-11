@@ -614,10 +614,23 @@ _FUNDAMENTAL_DRIVER_KEYS: dict[str, tuple[str, ...]] = {
     "segment_margin": ("segment_margin",),
 }
 
+# Indices have no company financials; they are judged on valuation, income, and
+# composition risk, sourced from the tradable proxy ETF (see committee/tools/index_proxy.py).
+_INDEX_DRIVER_KEYS: dict[str, tuple[str, ...]] = {
+    "index_pe": ("index_pe", "trailing_pe"),
+    "index_forward_pe": ("index_forward_pe", "forward_pe"),
+    "index_dividend_yield": ("index_dividend_yield", "dividend_yield"),
+    "top_holdings_concentration": ("top_holdings_concentration",),
+    "sector_concentration": ("sector_concentration",),
+    "proxy_aum": ("proxy_aum",),
+    "proxy_expense_ratio": ("proxy_expense_ratio",),
+}
+
 _FUNDAMENTAL_PROMPT_KEY_MAP: dict[str, str] = {}
-for _metric_name, _aliases in _FUNDAMENTAL_DRIVER_KEYS.items():
-    for _alias in _aliases:
-        _FUNDAMENTAL_PROMPT_KEY_MAP.setdefault(_alias, _metric_name)
+for _driver_keys in (_FUNDAMENTAL_DRIVER_KEYS, _INDEX_DRIVER_KEYS):
+    for _metric_name, _aliases in _driver_keys.items():
+        for _alias in _aliases:
+            _FUNDAMENTAL_PROMPT_KEY_MAP.setdefault(_alias, _metric_name)
 
 
 @dataclass(frozen=True)

@@ -11,6 +11,7 @@ from committee.asset_routing import resolve_tradable_proxy_resolution
 from committee.evidence import EvidenceBundle, make_evidence_item
 from committee.market_metadata import resolve_market_metadata
 from committee.tools import calculations as ind
+from committee.tools.index_proxy import fetch_proxy_metrics
 from committee.tools.market_data import get_ticker, normalize_history_frame
 from committee.tools.quant_reporter.compute import _ComputeMixin
 from committee.tools.quant_reporter.formatting import _d, _pct, _safe, _section, _sub, _table  # noqa: F401  (re-exported for committee.tools.qual_reporter)
@@ -192,7 +193,10 @@ class QuantReporter(_ComputeMixin):
         quant["capm_beta"] = make_evidence_item("capm_beta", self.units.unitless((self._capm or {}).get("beta"), metric_name="capm_beta"), "computed CAPM", "computed", 0.9, str(self.hist.index[-1].date()))
         quant["var_95"] = make_evidence_item("var_95", self.units.var(self._var_data.get("var_95")), "computed risk", "computed", 0.98, str(self.hist.index[-1].date()))
         quant["cvar_95"] = make_evidence_item("cvar_95", self.units.var(self._var_data.get("cvar_95")), "computed risk", "computed", 0.98, str(self.hist.index[-1].date()))
-        quant.update(self._extract_fundamental_items())
+        if self.market.has_template("index"):
+            quant.update(self._index_proxy_items(proxy_resolution))
+        else:
+            quant.update(self._extract_fundamental_items())
 
         diagnostics = {
             "data_range": {
@@ -222,6 +226,28 @@ class QuantReporter(_ComputeMixin):
             sec=sec_items,
             diagnostics=diagnostics,
         )
+
+    def _index_proxy_items(self, proxy_resolution) -> dict[str, Any]:
+        """Index evidence sourced from the tradable proxy ETF (valuation / income / concentration)."""
+        symbol = proxy_resolution.execution_target if proxy_resolution is not None else None
+        metrics = fetch_proxy_metrics(symbol)
+        if not metrics:
+            return {}
+        source = f"proxy ETF {metrics.get('proxy_symbol', symbol or '')} (yfinance)"
+        as_of = str(self.hist.index[-1].date())
+        items: dict[str, Any] = {}
+        for key in (
+            "index_pe",
+            "index_forward_pe",
+            "index_dividend_yield",
+            "top_holdings_concentration",
+            "sector_concentration",
+            "proxy_aum",
+            "proxy_expense_ratio",
+        ):
+            if key in metrics:
+                items[key] = make_evidence_item(key, metrics[key], source, "yfinance", confidence=0.85, as_of=as_of)
+        return items
 
     def build(self) -> str:
         """Render the full Markdown report (delegates to the render layer)."""

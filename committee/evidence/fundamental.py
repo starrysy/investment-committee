@@ -6,6 +6,7 @@ from committee._util import coerce_float as _coerce_float
 from committee.evidence.freshness import _period_alignment_diagnostic
 from committee.evidence.models import (
     _FUNDAMENTAL_DRIVER_KEYS,
+    _INDEX_DRIVER_KEYS,
     EvidenceBundle,
     EvidenceItem,
     EvidenceSourceType,
@@ -40,6 +41,16 @@ _FUNDAMENTAL_BASE_WEIGHTS: dict[str, float] = {
     "customer_concentration": 1.0,
     "segment_revenue": 1.0,
     "segment_margin": 1.0,
+}
+
+_INDEX_BASE_WEIGHTS: dict[str, float] = {
+    "index_pe": 1.0,
+    "index_forward_pe": 1.0,
+    "index_dividend_yield": 0.5,
+    "top_holdings_concentration": 1.0,
+    "sector_concentration": 0.75,
+    "proxy_aum": 0.5,
+    "proxy_expense_ratio": 0.75,
 }
 
 _MARGIN_VALIDATION_ALLOWLIST: frozenset[str] = frozenset()
@@ -165,12 +176,17 @@ class FundamentalEvidenceBuilder:
         return self.asset_subtype
 
     def _completeness_driver_keys(self, subtype: str) -> dict[str, tuple[str, ...]]:
+        if subtype == "index":
+            return dict(_INDEX_DRIVER_KEYS)
         return dict(_FUNDAMENTAL_DRIVER_KEYS)
 
     def _completeness_driver_weights(self, subtype: str, driver_keys: dict[str, tuple[str, ...]]) -> dict[str, float]:
-        return {driver: _FUNDAMENTAL_BASE_WEIGHTS.get(driver, 1.0) for driver in driver_keys}
+        base = _INDEX_BASE_WEIGHTS if subtype == "index" else _FUNDAMENTAL_BASE_WEIGHTS
+        return {driver: base.get(driver, 1.0) for driver in driver_keys}
 
     def _completeness_critical_drivers(self, subtype: str) -> tuple[str, ...]:
+        if subtype == "index":
+            return ("top_holdings_concentration", "index_pe")
         return ("customer_concentration",)
 
     def _pick_item(self, candidates: tuple[str, ...]) -> EvidenceItem | None:
