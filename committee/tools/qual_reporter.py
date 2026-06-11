@@ -45,7 +45,6 @@ def _clean(text: str, max_words: int = 300) -> str:
 
 
 class QualReporter:
-
     def __init__(self, ticker: str, source: QualDataFetcher | QualEvidenceBundle):
         self.ticker = ticker.upper()
         if isinstance(source, QualEvidenceBundle):
@@ -111,7 +110,23 @@ class QualReporter:
             self.quality_scores = {}
             self.market_template = self.market.market_template
 
-    # ── sections ──────────────────────────────────────────────────────────────
+    def build(self) -> str:
+        """Render the full qualitative report (delegates to the render layer)."""
+        return QualReportRenderer(self).build()
+
+
+class QualReportRenderer:
+    """Markdown rendering for a QualReporter.
+
+    Holds the compute object and forwards unknown attributes (the data the
+    __init__ prepared) to it, so the section methods read self.<attr> as before.
+    """
+
+    def __init__(self, reporter: "QualReporter"):
+        self._r = reporter
+
+    def __getattr__(self, name: str):
+        return getattr(self._r, name)
 
     def _header(self) -> str:
         c = self.company
@@ -656,8 +671,6 @@ class QualReporter:
             + f"\n\n### Qualitative Concerns\n\n{bear_md}"
         )
         return _section("7", "Qualitative Summary", body)
-
-    # ── public ────────────────────────────────────────────────────────────────
 
     def build(self) -> str:
         sections = [

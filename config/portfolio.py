@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from committee.portfolio_policy import build_fired_policy_gates_json, build_portfolio_policy_summary
+from committee.portfolio_policy import build_fired_policy_gates_json
+from committee.portfolio_policy_render import build_portfolio_policy_summary
 
 
 def load_personal_policy(data: dict[str, Any]) -> dict[str, Any]:

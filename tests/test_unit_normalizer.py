@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 
 from committee.market_metadata import resolve_market_metadata
-from committee.tools.quant_reporter import QuantReporter
+from committee.tools.quant_reporter import QuantReporter, QuantReportRenderer
 from committee.tools.unit_normalizer import UnitNormalizer
 
 
@@ -286,7 +286,7 @@ class UnitNormalizerTests(unittest.TestCase):
 
         with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda ticker: FakeTicker(spy_hist)):
             reporter = QuantReporter("NWG.L", SimpleNamespace(), hist, info)
-            metrics = reporter._metrics()
+            metrics = QuantReportRenderer(reporter)._metrics()
 
         self.assertIn("Dividend Yield", metrics)
         self.assertIn("Invalid", metrics)

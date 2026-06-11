@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from committee.tools.quant_reporter import QuantReporter
+from committee.tools.quant_reporter import QuantReporter, QuantReportRenderer
 
 
 def _make_history(start: str, periods: int, first: float, step: float) -> pd.DataFrame:
@@ -221,7 +221,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
         self.assertIsNotNone(fundamental)
         self.assertEqual(bundle.quant["profit_margin"].value.display_value, "Invalid")
         self.assertEqual(fundamental.metrics["net_margin"].validation_status, "invalid")
-        self.assertEqual(reporter._fundamental_metric_preview(fundamental.metrics["net_margin"]), "Invalid")
+        self.assertEqual(QuantReportRenderer(reporter)._fundamental_metric_preview(fundamental.metrics["net_margin"]), "Invalid")
 
     def test_build_report_marks_high_dividend_yield_invalid_in_snapshot(self) -> None:
         hist = _make_history("2025-01-01", 260, 100.0, 0.25)
@@ -259,7 +259,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info)
-            metrics = reporter._metrics()
+            metrics = QuantReportRenderer(reporter)._metrics()
 
         self.assertIn("Dividend Yield", metrics)
         self.assertIn("Invalid", metrics)
@@ -304,7 +304,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
         ):
             reporter = QuantReporter("NVDA", ticker, hist, info)
             bundle = reporter.build_evidence_bundle()
-            metrics = reporter._metrics()
+            metrics = QuantReportRenderer(reporter)._metrics()
 
         fundamental = bundle.fundamental
         self.assertIsNotNone(fundamental)
@@ -368,7 +368,7 @@ class QuantReporterFundamentalTests(unittest.TestCase):
         self.assertIsNotNone(fundamental)
         self.assertEqual(fundamental.metrics["gross_margin"].validation_status, "invalid")
         self.assertEqual(fundamental.metrics["gross_margin"].diagnostic_category, "period mismatch")
-        preview = reporter._fundamental_metric_preview(fundamental.metrics["gross_margin"])
+        preview = QuantReportRenderer(reporter)._fundamental_metric_preview(fundamental.metrics["gross_margin"])
         self.assertIn("2025-12-31", preview)
         self.assertIn("latest", preview)
         self.assertIn("Period Mismatch", report)
@@ -504,8 +504,8 @@ class QuantReporterFundamentalTests(unittest.TestCase):
 
         with patch("committee.tools.market_data.yf.Ticker", side_effect=lambda symbol: FakeTicker(spy_hist)):
             reporter = QuantReporter("NVDA", ticker, hist, info, peer_data=peer_data)
-            metrics = reporter._metrics()
-            peers = reporter._peers()
+            metrics = QuantReportRenderer(reporter)._metrics()
+            peers = QuantReportRenderer(reporter)._peers()
 
         self.assertIn("Invalid", metrics)
         self.assertNotIn("180.00%", metrics)
