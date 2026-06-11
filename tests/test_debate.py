@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import committee.agents.fact_checker as fc_module
 import config as config_module
@@ -30,15 +30,15 @@ class FakeRunner:
 class DebateTests(unittest.TestCase):
     def test_ensure_openai_api_key_requires_openai_key(self):
         with patch.dict("os.environ", {config_module.ACTIVE_API_KEY_ENV: "provider-key"}, clear=True):
-            workflow.ensure_openai_api_key()
+            config_module.ensure_active_llm_api_key()
 
         with patch.dict("os.environ", {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, config_module.ACTIVE_API_KEY_ENV):
-                workflow.ensure_openai_api_key()
+                config_module.ensure_active_llm_api_key()
 
-    def test_bull_and_bear_models_are_openai_agent_models(self):
-        self.assertEqual(workflow.BULL_MODEL_NAME, config_module.BULL_MODEL)
-        self.assertEqual(workflow.BEAR_MODEL_NAME, config_module.BEAR_MODEL)
+    def test_bull_and_bear_models_are_configured(self):
+        self.assertTrue(config_module.BULL_MODEL)
+        self.assertTrue(config_module.BEAR_MODEL)
 
     def test_should_continue_parses_moderator_json(self):
         runner = FakeRunner('{"continue": false, "reason": "repetitive"}')
@@ -205,19 +205,18 @@ class DebateTests(unittest.TestCase):
         transcript = [{"speaker": "Bull Analyst", "message": "Opening"}]
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(workflow, "RESULTS_DIR", Path(tmpdir)):
-                with patch.object(workflow.console, "print"):
-                    workflow.save_results(
-                        "TSM",
-                        None,
-                        "",
-                        "",
-                        "",
-                        transcript,
-                        "## Fact-checking report",
-                        "Verdict",
-                        started_at,
-                    )
+            ctx = workflow.default_context(results_dir=Path(tmpdir), console=MagicMock())
+            ctx.save_results(
+                "TSM",
+                None,
+                "",
+                "",
+                "",
+                transcript,
+                "## Fact-checking report",
+                "Verdict",
+                started_at,
+            )
 
             path = Path(tmpdir) / "20260516_123045.md"
             content = path.read_text(encoding="utf-8")
