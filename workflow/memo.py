@@ -6,12 +6,13 @@ from committee.evidence import EvidenceBundle
 
 
 def _build_research_brief(evidence_bundle: EvidenceBundle | None, personal_policy: str | None = None) -> str:
-    from config import COMMON_BACKGROUND, PERSONAL_POLICY_CONTEXT
+    from config import get_settings
 
-    policy_context = personal_policy if personal_policy is not None else PERSONAL_POLICY_CONTEXT
+    settings = get_settings()
+    policy_context = personal_policy if personal_policy is not None else settings.personal_policy_context
     parts: list[str] = []
-    if COMMON_BACKGROUND:
-        parts.append(COMMON_BACKGROUND)
+    if settings.common_background:
+        parts.append(settings.common_background)
     if policy_context:
         parts.append(policy_context)
     if evidence_bundle is not None:

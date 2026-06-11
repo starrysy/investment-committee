@@ -9,7 +9,7 @@ from committee.market_metadata import resolve_market_metadata
 from committee.tools.market_data import DataFetcher
 from committee.tools.quant_reporter import QuantReporter
 from committee.tools.sec_companyfacts import build_sec_companyfacts_evidence
-from config import QUANT_MODEL
+from config import get_settings
 
 
 class QuantAnalyst:
@@ -21,9 +21,9 @@ class QuantAnalyst:
     is preserved in full.
     """
 
-    def __init__(self, model: str = QUANT_MODEL, runner: Any = None):
+    def __init__(self, model: str = "", runner: Any = None):
         # model / runner kept for API compatibility but not used in the direct path
-        self.model = model
+        self.model = model or get_settings().quant_model
         self.runner = runner
 
     def _fallback_research(self, ticker: str, info: dict[str, Any] | None = None) -> tuple[str, EvidenceBundle]:

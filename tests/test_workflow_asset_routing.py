@@ -5,7 +5,7 @@ import types
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock
 
 dotenv_stub = types.ModuleType("dotenv")
 dotenv_stub.load_dotenv = lambda *args, **kwargs: None
@@ -225,8 +225,11 @@ agents_stub.Runner = _DummyRunner
 agents_stub.function_tool = _function_tool
 sys.modules.setdefault("agents", agents_stub)
 
+import config
 import workflow
 from committee.evidence import EvidenceBundle, FundamentalEvidence, ResolvedAsset, make_evidence_item
+from committee.market_metadata import resolve_market_metadata
+from workflow.memo import _build_research_brief
 
 
 class WorkflowAssetRoutingTests(unittest.TestCase):
@@ -265,35 +268,27 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
                 return f"{self.name} rebuttal to {opponent_message}"
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with (
-                patch.object(workflow, "RESULTS_DIR", workflow.Path(tmpdir)),
-                patch.object(workflow, "BullAnalyst", RecordingAnalyst),
-                patch.object(workflow, "BearAnalyst", RecordingAnalyst),
-                patch.object(workflow, "ensure_openai_api_key"),
-                patch.object(workflow, "run_risk_review_phase", return_value="## Risk review report"),
-                patch.object(
-                    workflow,
-                    "run_verification_phase",
-                    return_value=("## Fact-check report", []),
-                ),
-                patch.object(
-                    workflow,
-                    "run_decision_phase",
-                    return_value="### Personal Action Memo\n\nDebate-only decision.",
-                ),
-                patch.object(workflow.console, "print"),
-            ):
-                path = workflow.run_workflow(topic, ticker=None)
+            ctx = workflow.default_context(
+                results_dir=workflow.Path(tmpdir),
+                bull_analyst_cls=RecordingAnalyst,
+                bear_analyst_cls=RecordingAnalyst,
+                ensure_api_key=lambda: None,
+                console=MagicMock(),
+                run_risk_review_phase=lambda *a, **k: "## Risk review report",
+                run_verification_phase=lambda *a, **k: ("## Fact-check report", []),
+                run_decision_phase=lambda *a, **k: "### Personal Action Memo\n\nDebate-only decision.",
+            )
+            path = workflow.run_workflow(topic, ticker=None, ctx=ctx)
 
             report = path.read_text(encoding="utf-8")
 
         self.assertEqual(len(recorded_analysts), 2)
         for analyst in recorded_analysts:
-            if analyst["name"] == workflow.BULL_ANALYST_NAME:
-                self.assertEqual(analyst["background"], workflow.BULL_BACKGROUND)
+            if analyst["name"] == config.get_settings().bull_analyst_name:
+                self.assertEqual(analyst["background"], config.get_settings().bull_background)
             else:
-                self.assertEqual(analyst["background"], workflow.BEAR_BACKGROUND)
-            self.assertEqual(analyst["common_background"], workflow.PERSONAL_POLICY_CONTEXT)
+                self.assertEqual(analyst["background"], config.get_settings().bear_background)
+            self.assertEqual(analyst["common_background"], config.get_settings().personal_policy_context)
             self.assertNotIn("SEC", analyst["common_background"])
             self.assertNotIn("market data", analyst["common_background"].lower())
             self.assertEqual(analyst["topic"], topic)
@@ -319,7 +314,7 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
             ),
         )
 
-        brief = workflow._build_research_brief(bundle)
+        brief = _build_research_brief(bundle)
 
         self.assertIn("【缺失的基础驱动列表】", brief)
         self.assertIn("- customer_concentration", brief)
@@ -331,15 +326,17 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
         qual_bundle = EvidenceBundle(asset=asset)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with (
-                patch.object(workflow, "RESEARCH_CACHE_DIR", workflow.Path(tmpdir)),
-                patch.object(workflow, "QuantAnalyst") as mock_quant,
-                patch.object(workflow, "QualAnalyst") as mock_qual,
-            ):
-                mock_quant.return_value.research.return_value = ("quant report", quant_bundle)
-                mock_qual.return_value.research.return_value = ("qual report", qual_bundle)
-
-                quant_report, qual_report, evidence_bundle = workflow.run_research_phase("NWG.L")
+            mock_quant = MagicMock()
+            mock_qual = MagicMock()
+            mock_quant.return_value.research.return_value = ("quant report", quant_bundle)
+            mock_qual.return_value.research.return_value = ("qual report", qual_bundle)
+            ctx = workflow.default_context(
+                research_cache_dir=workflow.Path(tmpdir),
+                quant_analyst_cls=mock_quant,
+                qual_analyst_cls=mock_qual,
+                console=MagicMock(),
+            )
+            quant_report, qual_report, evidence_bundle = ctx.run_research_phase("NWG.L")
 
         self.assertEqual(quant_report, "quant report")
         self.assertEqual(qual_report, "qual report")
@@ -356,25 +353,27 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
         qual_bundle = EvidenceBundle(asset=asset)
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with (
-                patch.object(workflow, "RESEARCH_CACHE_DIR", workflow.Path(tmpdir)),
-                patch.object(workflow, "QuantAnalyst") as mock_quant,
-                patch.object(workflow, "QualAnalyst") as mock_qual,
-            ):
-                mock_quant.return_value.research.return_value = ("quant report", quant_bundle)
-                mock_qual.return_value.research.return_value = ("qual report", qual_bundle)
+            mock_quant = MagicMock()
+            mock_qual = MagicMock()
+            mock_quant.return_value.research.return_value = ("quant report", quant_bundle)
+            mock_qual.return_value.research.return_value = ("qual report", qual_bundle)
+            mock_console = MagicMock()
+            ctx = workflow.default_context(
+                research_cache_dir=workflow.Path(tmpdir),
+                quant_analyst_cls=mock_quant,
+                qual_analyst_cls=mock_qual,
+                console=mock_console,
+            )
+            ctx.run_research_phase("NWG.L")
 
-                with patch.object(workflow.console, "print") as mock_print:
-                    workflow.run_research_phase("NWG.L")
-
-        printed = " ".join(str(call.args[0]) for call in mock_print.call_args_list if call.args)
+        printed = " ".join(str(call.args[0]) for call in mock_console.print.call_args_list if call.args)
         self.assertIn("**Metadata:** exchange=LSE", printed)
         self.assertIn("asset template=uk_bank", printed)
 
     def test_save_results_keeps_header_metadata_only_once(self):
         asset = ResolvedAsset(ticker="NWG.L", display_name="NatWest Group", asset_type="uk_bank")
         evidence_bundle = EvidenceBundle(asset=asset)
-        metadata_line = workflow.resolve_market_metadata("NWG.L").metadata_line()
+        metadata_line = resolve_market_metadata("NWG.L").metadata_line()
         decision = (
             f"{metadata_line}\n\n"
             "### Personal Action Memo\n\n"
@@ -390,21 +389,21 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(workflow, "RESULTS_DIR", workflow.Path(tmpdir)):
-                path = workflow.save_results(
-                    topic="Test topic",
-                    ticker="NWG.L",
-                    position_context="Existing long position",
-                    quant_report="Quant report",
-                    qual_report="Qual report",
-                    transcript=[],
-                    fact_check_report="Fact check report",
-                    decision=decision,
-                    started_at=datetime(2026, 6, 7, 12, 0, 0),
-                    evidence_bundle=evidence_bundle,
-                    risk_report="Risk review report",
-                    personal_policy=workflow.PERSONAL_POLICY_CONTEXT,
-                )
+            ctx = workflow.default_context(results_dir=workflow.Path(tmpdir), console=MagicMock())
+            path = ctx.save_results(
+                topic="Test topic",
+                ticker="NWG.L",
+                position_context="Existing long position",
+                quant_report="Quant report",
+                qual_report="Qual report",
+                transcript=[],
+                fact_check_report="Fact check report",
+                decision=decision,
+                started_at=datetime(2026, 6, 7, 12, 0, 0),
+                evidence_bundle=evidence_bundle,
+                risk_report="Risk review report",
+                personal_policy=ctx.personal_policy_context,
+            )
 
             report = path.read_text(encoding="utf-8")
 
@@ -454,21 +453,21 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
         decision = "### Personal Action Memo\n\nDecision body"
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(workflow, "RESULTS_DIR", workflow.Path(tmpdir)):
-                path = workflow.save_results(
-                    topic="Test topic",
-                    ticker="NDX",
-                    position_context="No current positions",
-                    quant_report="Quant report",
-                    qual_report="Qual report",
-                    transcript=[],
-                    fact_check_report="Fact check report",
-                    decision=decision,
-                    started_at=datetime(2026, 6, 7, 12, 0, 0),
-                    evidence_bundle=evidence_bundle,
-                    risk_report="Risk review report",
-                    personal_policy=workflow.PERSONAL_POLICY_CONTEXT,
-                )
+            ctx = workflow.default_context(results_dir=workflow.Path(tmpdir), console=MagicMock())
+            path = ctx.save_results(
+                topic="Test topic",
+                ticker="NDX",
+                position_context="No current positions",
+                quant_report="Quant report",
+                qual_report="Qual report",
+                transcript=[],
+                fact_check_report="Fact check report",
+                decision=decision,
+                started_at=datetime(2026, 6, 7, 12, 0, 0),
+                evidence_bundle=evidence_bundle,
+                risk_report="Risk review report",
+                personal_policy=ctx.personal_policy_context,
+            )
 
             report = path.read_text(encoding="utf-8")
 
@@ -481,21 +480,20 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
 
     def test_save_results_writes_structured_policy_gates_json(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(workflow, "RESULTS_DIR", workflow.Path(tmpdir)):
-                with patch.object(workflow.console, "print"):
-                    workflow.save_results(
-                        topic="Test topic",
-                        ticker="NWG.L",
-                        position_context="Existing long position",
-                        quant_report="",
-                        qual_report="",
-                        transcript=[],
-                        fact_check_report="",
-                        decision="Decision body",
-                        started_at=datetime(2026, 6, 7, 12, 0, 0),
-                        evidence_bundle=None,
-                        personal_policy=workflow.PERSONAL_POLICY_CONTEXT,
-                    )
+            ctx = workflow.default_context(results_dir=workflow.Path(tmpdir), console=MagicMock())
+            ctx.save_results(
+                topic="Test topic",
+                ticker="NWG.L",
+                position_context="Existing long position",
+                quant_report="",
+                qual_report="",
+                transcript=[],
+                fact_check_report="",
+                decision="Decision body",
+                started_at=datetime(2026, 6, 7, 12, 0, 0),
+                evidence_bundle=None,
+                personal_policy=ctx.personal_policy_context,
+            )
 
             policy_gates_path = Path(tmpdir) / "20260607_120000_policy_gates.json"
             payload = json.loads(policy_gates_path.read_text(encoding="utf-8"))
@@ -515,22 +513,21 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
 
     def test_save_results_omits_policy_artifacts_when_unconstrained(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(workflow, "RESULTS_DIR", workflow.Path(tmpdir)):
-                with patch.object(workflow.console, "print"):
-                    path = workflow.save_results(
-                        topic="Test topic",
-                        ticker="NWG.L",
-                        position_context="",
-                        quant_report="",
-                        qual_report="",
-                        transcript=[],
-                        fact_check_report="",
-                        decision="Decision body",
-                        started_at=datetime(2026, 6, 7, 12, 0, 0),
-                        evidence_bundle=None,
-                        personal_policy="",
-                        include_policy_artifacts=False,
-                    )
+            ctx = workflow.default_context(results_dir=workflow.Path(tmpdir), console=MagicMock())
+            path = ctx.save_results(
+                topic="Test topic",
+                ticker="NWG.L",
+                position_context="",
+                quant_report="",
+                qual_report="",
+                transcript=[],
+                fact_check_report="",
+                decision="Decision body",
+                started_at=datetime(2026, 6, 7, 12, 0, 0),
+                evidence_bundle=None,
+                personal_policy="",
+                include_policy_artifacts=False,
+            )
 
             report = path.read_text(encoding="utf-8")
             policy_gates_path = Path(tmpdir) / "20260607_120000_policy_gates.json"
@@ -570,28 +567,30 @@ class WorkflowAssetRoutingTests(unittest.TestCase):
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with (
-                patch.object(workflow, "RESEARCH_CACHE_DIR", Path(tmpdir)),
-                patch.object(workflow, "RESEARCH_CACHE_MODE", "timestamped"),
-                patch.object(workflow.console, "print"),
-                patch.object(workflow, "QuantAnalyst") as mock_quant,
-                patch.object(workflow, "QualAnalyst") as mock_qual,
-            ):
-                mock_quant.return_value.research.return_value = ("quant report", quant_bundle)
-                mock_qual.return_value.research.return_value = ("qual report", qual_bundle)
+            mock_quant = MagicMock()
+            mock_qual = MagicMock()
+            mock_quant.return_value.research.return_value = ("quant report", quant_bundle)
+            mock_qual.return_value.research.return_value = ("qual report", qual_bundle)
+            ctx = workflow.default_context(
+                research_cache_dir=Path(tmpdir),
+                research_cache_mode="timestamped",
+                quant_analyst_cls=mock_quant,
+                qual_analyst_cls=mock_qual,
+                console=MagicMock(),
+            )
 
-                first_quant, first_qual, first_bundle = workflow.run_research_phase(
-                    "NVDA",
-                    cache_timestamp=datetime(2026, 6, 7, 12, 0, 0),
-                )
+            first_quant, first_qual, first_bundle = ctx.run_research_phase(
+                "NVDA",
+                cache_timestamp=datetime(2026, 6, 7, 12, 0, 0),
+            )
 
-                mock_quant.return_value.research.side_effect = AssertionError("cache should avoid quant rerun")
-                mock_qual.return_value.research.side_effect = AssertionError("cache should avoid qual rerun")
+            mock_quant.return_value.research.side_effect = AssertionError("cache should avoid quant rerun")
+            mock_qual.return_value.research.side_effect = AssertionError("cache should avoid qual rerun")
 
-                second_quant, second_qual, second_bundle = workflow.run_research_phase(
-                    "NVDA",
-                    cache_timestamp=datetime(2026, 6, 7, 12, 0, 0),
-                )
+            second_quant, second_qual, second_bundle = ctx.run_research_phase(
+                "NVDA",
+                cache_timestamp=datetime(2026, 6, 7, 12, 0, 0),
+            )
 
             cache_dir = Path(tmpdir) / "NVDA"
             self.assertTrue((cache_dir / "quant_latest.md").exists())

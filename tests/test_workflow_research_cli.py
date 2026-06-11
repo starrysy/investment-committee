@@ -26,10 +26,10 @@ class WorkflowResearchCliTests(unittest.TestCase):
         call = mock_run.call_args.kwargs
         self.assertEqual(mock_run.call_args.args[0], "NVDA")
         self.assertFalse(call["unconstrained"])
-        self.assertEqual(call["quant_model"], research_module.QUANT_MODEL)
-        self.assertEqual(call["qual_model"], research_module.QUAL_MODEL)
-        self.assertEqual(call["research_cache_dir_base"], research_module.RESEARCH_CACHE_DIR)
-        self.assertEqual(call["research_cache_mode"], research_module.RESEARCH_CACHE_MODE)
+        self.assertEqual(call["quant_model"], research_module.get_settings().quant_model)
+        self.assertEqual(call["qual_model"], research_module.get_settings().qual_model)
+        self.assertEqual(call["research_cache_dir_base"], research_module.get_settings().research_cache_dir)
+        self.assertEqual(call["research_cache_mode"], research_module.get_settings().research_cache_mode)
 
     def test_main_loads_dotenv_with_override(self):
         with (

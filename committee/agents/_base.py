@@ -2,7 +2,7 @@ from typing import Literal, TypedDict
 
 from committee.agents.llm import DEFAULT_RUNNER, LLMRunner, build_agent, run_text
 from committee.prompts import load, load_rendered
-from config import HISTORY_WINDOW
+from config import get_settings
 
 Stance = Literal["BULL", "BEAR"]
 
@@ -95,7 +95,7 @@ class AnalystAgent:
 
     def _call(self, system: str, user_content: str | None = None) -> str:
         sdk_agent = build_agent(self.name, system, self.model)
-        messages: list[ChatMessage] = list(self.history[-HISTORY_WINDOW:])
+        messages: list[ChatMessage] = list(self.history[-get_settings().history_window:])
         if user_content:
             messages.append({"role": "user", "content": user_content})
         run_input: str | list[ChatMessage] = messages or "请发表初始投资 thesis。"

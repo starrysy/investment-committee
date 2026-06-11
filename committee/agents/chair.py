@@ -9,7 +9,7 @@ from committee.agents.fact_checker import _TOOL_TURNS, VerifiedClaim
 from committee.agents.llm import LLMRunner, build_agent, function_tool, run_text
 from committee.evidence import EvidenceBundle, FundamentalMetric, summarize_fundamental_source_quality
 from committee.market_metadata import resolve_market_metadata
-from config import BEAR_ANALYST_NAME, BULL_ANALYST_NAME, JUDGE_MODEL, PERSONAL_POLICY_CONTEXT, RISK_ANALYST_NAME
+from config import get_settings
 
 _PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 
@@ -24,7 +24,7 @@ def _policy_instruction_section(personal_policy: str, include_personal_policy: b
     if not include_personal_policy:
         return ""
 
-    policy_text = personal_policy.strip() or PERSONAL_POLICY_CONTEXT.strip()
+    policy_text = personal_policy.strip() or get_settings().personal_policy_context.strip()
     if not policy_text:
         return ""
 
@@ -100,7 +100,7 @@ def _make_chair_tools(
         and evidence_bundle.fundamental is not None
         and evidence_bundle.fundamental.decisive_claims_allowed
     )
-    effective_personal_policy = personal_policy or (PERSONAL_POLICY_CONTEXT if include_personal_policy else "")
+    effective_personal_policy = personal_policy or (get_settings().personal_policy_context if include_personal_policy else "")
 
     @function_tool
     def get_quant_report() -> str:
@@ -401,7 +401,7 @@ def _run_chair(
     sdk_agent = build_agent(
         "Investment Committee Chair",
         instructions,
-        JUDGE_MODEL,
+        get_settings().judge_model,
         tools=tools,
     )
     text = run_text(runner, sdk_agent, tool_prompt, max_turns=_TOOL_TURNS)
@@ -430,12 +430,12 @@ def judge_debate(
         include_personal_policy=include_personal_policy,
     )
     ticker, position_status, position_action_labels = _decision_context_summary(evidence_bundle)
-    effective_personal_policy = personal_policy or (PERSONAL_POLICY_CONTEXT if include_personal_policy else "")
+    effective_personal_policy = personal_policy or (get_settings().personal_policy_context if include_personal_policy else "")
     instructions = _CHAIR_INSTRUCTIONS.format(
         topic=topic,
-        bull_name=BULL_ANALYST_NAME,
-        bear_name=BEAR_ANALYST_NAME,
-        risk_name=RISK_ANALYST_NAME,
+        bull_name=get_settings().bull_analyst_name,
+        bear_name=get_settings().bear_analyst_name,
+        risk_name=get_settings().risk_analyst_name,
         policy_section=_policy_instruction_section(effective_personal_policy, include_personal_policy),
         ticker=ticker,
         position_status=position_status,
@@ -489,16 +489,16 @@ def make_investment_decision(
         include_personal_policy=include_personal_policy,
     )
     ticker, position_status, position_action_labels = _decision_context_summary(evidence_bundle)
-    effective_personal_policy = personal_policy or (PERSONAL_POLICY_CONTEXT if include_personal_policy else "")
+    effective_personal_policy = personal_policy or (get_settings().personal_policy_context if include_personal_policy else "")
     instructions = _DECISION_INSTRUCTIONS.format(
         topic=topic,
-        bull_name=BULL_ANALYST_NAME,
-        bear_name=BEAR_ANALYST_NAME,
+        bull_name=get_settings().bull_analyst_name,
+        bear_name=get_settings().bear_analyst_name,
         position_context=position_context or "（未配置持仓信息）",
         ticker=ticker,
         position_status=position_status,
         position_action_labels=position_action_labels,
-        risk_name=RISK_ANALYST_NAME,
+        risk_name=get_settings().risk_analyst_name,
         policy_section=_policy_instruction_section(effective_personal_policy, include_personal_policy),
         decisive_claims_gate=_decisive_claims_gate(evidence_bundle),
         missing_fundamental_drivers=_missing_fundamental_drivers_summary(evidence_bundle),

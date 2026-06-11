@@ -8,7 +8,7 @@ from committee.evidence import EvidenceBundle
 from committee.prompts import load
 from committee.tools.fundamentals import QualDataFetcher
 from committee.tools.qual_reporter import QualReporter
-from config import QUAL_MODEL
+from config import get_settings
 
 _QUAL_INSTRUCTIONS = load("qual_instructions.md")
 
@@ -49,14 +49,14 @@ class QualAnalyst:
     - Produces a structured Markdown report with a qualitative signal scorecard
     """
 
-    def __init__(self, model: str = QUAL_MODEL, runner: LLMRunner = DEFAULT_RUNNER):
-        self.model = model
+    def __init__(self, model: str = "", runner: LLMRunner = DEFAULT_RUNNER):
+        self.model = model or get_settings().qual_model
         self.runner = runner
         self._tools = _make_qual_tools()
         self._sdk_agent = build_agent(
             "Qualitative Analyst",
             _QUAL_INSTRUCTIONS,
-            model,
+            self.model,
             tools=self._tools,
         )
 

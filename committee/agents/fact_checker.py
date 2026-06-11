@@ -5,7 +5,7 @@ from committee.agents._base import TranscriptTurn, format_transcript
 from committee.agents.llm import LLMRunner, build_agent, run_text
 from committee.evidence import EvidenceBundle
 from committee.prompts import load, render
-from config import COMMON_BACKGROUND, FACT_CHECKER_MODEL
+from config import get_settings
 
 # ── Deduplication threshold ─────────────────────────────────────────────────────
 # Claims whose normalised text shares a prefix of this length are considered duplicates.
@@ -311,7 +311,7 @@ def run_fact_checking_fast(
 
     Returns (fact_check_report_markdown, verified_claims_list).
     """
-    evidence = _serialize_background(background if background is not None else COMMON_BACKGROUND)
+    evidence = _serialize_background(background if background is not None else get_settings().common_background)
     if not evidence:
         evidence = "（未配置背景材料）"
 
@@ -325,7 +325,7 @@ def run_fact_checking_fast(
             transcript=indexed_transcript,
             background=evidence,
         ),
-        FACT_CHECKER_MODEL,
+        get_settings().fact_checker_model,
     )
     text = run_text(runner, sdk_agent, "Return JSON only.", max_turns=_FAST_TURNS)
     data = _json_object_from_text(text)

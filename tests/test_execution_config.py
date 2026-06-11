@@ -6,7 +6,7 @@ from committee.portfolio_policy_render import build_portfolio_policy_summary
 
 class ExecutionConfigTests(unittest.TestCase):
     def test_execution_config_loaded_from_settings(self):
-        execution = config_module.EXECUTION_CONFIG
+        execution = config_module.get_settings().execution_config
 
         self.assertEqual(execution["broker"], "Trading212")
         self.assertTrue(execution["fractional_shares_allowed"])
@@ -27,17 +27,17 @@ class ExecutionConfigTests(unittest.TestCase):
         self.assertTrue(config_module.execution_order_meets_minimum("10.01", execution))
 
     def test_personal_policy_mentions_fractional_shares(self):
-        self.assertIn("### Execution Constraints", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Fractional shares allowed: Yes", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Executable sizing basis: max notional", config_module.PERSONAL_POLICY_CONTEXT)
-        self.assertIn("Broker: Trading212", config_module.PERSONAL_POLICY_CONTEXT)
+        self.assertIn("### Execution Constraints", config_module.get_settings().personal_policy_context)
+        self.assertIn("Fractional shares allowed: Yes", config_module.get_settings().personal_policy_context)
+        self.assertIn("Executable sizing basis: max notional", config_module.get_settings().personal_policy_context)
+        self.assertIn("Broker: Trading212", config_module.get_settings().personal_policy_context)
         self.assertIn(
             "below this, the action must be DO_NOT_BUY",
-            config_module.PERSONAL_POLICY_CONTEXT,
+            config_module.get_settings().personal_policy_context,
         )
         self.assertIn(
             "Options are disallowed: do not recommend calls, puts, or option spreads.",
-            config_module.PERSONAL_POLICY_CONTEXT,
+            config_module.get_settings().personal_policy_context,
         )
 
     def test_personal_policy_mentions_whole_share_only_mode_when_fractional_shares_are_disabled(self):

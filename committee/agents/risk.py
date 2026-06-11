@@ -7,7 +7,7 @@ from committee.agents._base import format_transcript
 from committee.agents.llm import DEFAULT_RUNNER, LLMRunner, build_agent, run_text
 from committee.evidence import EvidenceBundle, render_evidence_audit
 from committee.prompts import load
-from config import RISK_ANALYST_NAME, RISK_BACKGROUND, RISK_MODEL
+from config import get_settings
 
 _RISK_INSTRUCTIONS = load("risk_instructions.md")
 
@@ -15,13 +15,14 @@ _RISK_INSTRUCTIONS = load("risk_instructions.md")
 class RiskAnalyst:
     """CRO-style risk reviewer that turns research + debate into risk actionability."""
 
-    def __init__(self, model: str = RISK_MODEL, runner: LLMRunner = DEFAULT_RUNNER):
-        self.model = model
+    def __init__(self, model: str = "", runner: LLMRunner = DEFAULT_RUNNER):
+        s = get_settings()
+        self.model = model or s.risk_model
         self.runner = runner
         self._sdk_agent = build_agent(
-            RISK_ANALYST_NAME,
-            f"{RISK_BACKGROUND}\n\n{_RISK_INSTRUCTIONS}".strip(),
-            model,
+            s.risk_analyst_name,
+            f"{s.risk_background}\n\n{_RISK_INSTRUCTIONS}".strip(),
+            self.model,
         )
 
     def review(

@@ -42,7 +42,7 @@ class MainParseArgsTests(unittest.TestCase):
         with patch.dict(
             "os.environ",
             {
-                config_module.ACTIVE_API_KEY_ENV: "deepseek-secret",
+                config_module.get_settings().active_api_key_env: "deepseek-secret",
                 "OPENAI_API_KEY": "stale-openai-secret",
             },
             clear=True,

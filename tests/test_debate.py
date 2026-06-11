@@ -2,13 +2,12 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import committee.agents.fact_checker as fc_module
 import config as config_module
 import workflow
 from committee.agents import judge_debate
-from committee.agents.fact_checker import FACT_CHECKER_MODEL
 
 
 class FakeResult:
@@ -29,16 +28,16 @@ class FakeRunner:
 
 class DebateTests(unittest.TestCase):
     def test_ensure_openai_api_key_requires_openai_key(self):
-        with patch.dict("os.environ", {config_module.ACTIVE_API_KEY_ENV: "provider-key"}, clear=True):
-            workflow.ensure_openai_api_key()
+        with patch.dict("os.environ", {config_module.get_settings().active_api_key_env: "provider-key"}, clear=True):
+            config_module.ensure_active_llm_api_key()
 
         with patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(RuntimeError, config_module.ACTIVE_API_KEY_ENV):
-                workflow.ensure_openai_api_key()
+            with self.assertRaisesRegex(RuntimeError, config_module.get_settings().active_api_key_env):
+                config_module.ensure_active_llm_api_key()
 
-    def test_bull_and_bear_models_are_openai_agent_models(self):
-        self.assertEqual(workflow.BULL_MODEL_NAME, config_module.BULL_MODEL)
-        self.assertEqual(workflow.BEAR_MODEL_NAME, config_module.BEAR_MODEL)
+    def test_bull_and_bear_models_are_configured(self):
+        self.assertTrue(config_module.get_settings().bull_model)
+        self.assertTrue(config_module.get_settings().bear_model)
 
     def test_should_continue_parses_moderator_json(self):
         runner = FakeRunner('{"continue": false, "reason": "repetitive"}')
@@ -52,7 +51,7 @@ class DebateTests(unittest.TestCase):
         self.assertFalse(keep_going)
         self.assertEqual(reason, "repetitive")
         call = runner.calls[0]
-        self.assertEqual(call["agent"].model, workflow.MODERATOR_MODEL)
+        self.assertEqual(call["agent"].model, config_module.get_settings().moderator_model)
         self.assertIn("investment committee moderator", call["agent"].instructions.lower())
         self.assertIn("[Bull Analyst]: First claim", call["input"])
 
@@ -72,7 +71,7 @@ class DebateTests(unittest.TestCase):
 
         self.assertEqual(verdict, "verdict text")
         call = runner.calls[0]
-        self.assertEqual(call["agent"].model, workflow.JUDGE_MODEL)
+        self.assertEqual(call["agent"].model, config_module.get_settings().judge_model)
         # Data is now accessed via tools — check instructions contain key rubric content
         self.assertIn("TSM", call["agent"].instructions)
         self.assertIn("Evidence verifiability / grounding", call["agent"].instructions)
@@ -93,8 +92,7 @@ class DebateTests(unittest.TestCase):
         )
         transcript = [{"speaker": "Bull Analyst", "message": "TSM price = 415.26"}]
 
-        with patch.object(fc_module, "COMMON_BACKGROUND", "TSMC (TSM) Stock Analysis"):
-            report = fc_module.run_fact_checking("TSM valuation", transcript, runner)
+        report = fc_module.run_fact_checking("TSM valuation", transcript, runner, background="TSMC (TSM) Stock Analysis")
 
         self.assertIn("TSM price = 415.26", report)
         self.assertIn("supported", report)
@@ -102,7 +100,7 @@ class DebateTests(unittest.TestCase):
         self.assertEqual(len(runner.calls), 1)
 
         call = runner.calls[0]
-        self.assertEqual(call["agent"].model, FACT_CHECKER_MODEL)
+        self.assertEqual(call["agent"].model, config_module.get_settings().fact_checker_model)
         self.assertEqual(call["max_turns"], 1)
         self.assertEqual(len(call["agent"].tools), 0)
         self.assertIn("TSM price = 415.26", call["agent"].instructions)
@@ -205,19 +203,18 @@ class DebateTests(unittest.TestCase):
         transcript = [{"speaker": "Bull Analyst", "message": "Opening"}]
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            with patch.object(workflow, "RESULTS_DIR", Path(tmpdir)):
-                with patch.object(workflow.console, "print"):
-                    workflow.save_results(
-                        "TSM",
-                        None,
-                        "",
-                        "",
-                        "",
-                        transcript,
-                        "## Fact-checking report",
-                        "Verdict",
-                        started_at,
-                    )
+            ctx = workflow.default_context(results_dir=Path(tmpdir), console=MagicMock())
+            ctx.save_results(
+                "TSM",
+                None,
+                "",
+                "",
+                "",
+                transcript,
+                "## Fact-checking report",
+                "Verdict",
+                started_at,
+            )
 
             path = Path(tmpdir) / "20260516_123045.md"
             content = path.read_text(encoding="utf-8")
