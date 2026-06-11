@@ -17,7 +17,7 @@ Phase 5 — Verify      FactChecker extracts + verifies all claims
 Phase 6 — Personal Action Memo  Committee Chair synthesises everything → action memo
 ```
 
-**All agents are built on the OpenAI Agents SDK** (`from agents import Agent`).
+**All agents are built on the OpenAI Agents SDK**, accessed through a single adapter (`committee/agents/llm.py`) that exposes a typed `LLMRunner` protocol plus `build_agent` / `run_text` helpers — so the SDK is imported in exactly one place.
 
 ---
 
@@ -255,16 +255,29 @@ SEC Company Facts data is cached under `committee/data/cache/sec_companyfacts/`.
 
 ### Prompts
 
+All prompt text lives under `prompts/` (no prompt strings are hard-coded in Python). They split into two groups.
+
+**Persona / background — wired through `settings.toml`, edit freely:**
+
 | File | Purpose |
 |------|---------|
-| `prompts/bull.md` | Persona and reasoning style for the Bull Analyst |
+| `prompts/bull.md` | Persona and reasoning style for the Bull Analyst (`[analysts.bull].background_file`) |
 | `prompts/bear.md` | Persona and reasoning style for the Bear Analyst |
 | `prompts/risk.md` | Persona and reasoning style for the Risk Analyst |
-| `prompts/common.md` | Shared background given to both analysts — the primary grounding source in free-debate mode; supplemented by live research when a ticker is provided |
+| `prompts/common.md` | Shared background given to both analysts (`[debate].common_background_file`) — the primary grounding source in free-debate mode; supplemented by live research when a ticker is provided |
 
 `bull.md` and `bear.md` are intentionally parallel in structure to avoid role bias.
 
 `common.md` is the key file for free debates: paste in earnings call highlights, valuation tables, macro data points, or analyst excerpts before running a topic-only query. Both Bull and Bear see this file; the Fact Checker uses it as the reference corpus for verifying claims. When a ticker is provided, `common.md` is prepended to the live research bundle — it does not replace live data but can supplement it with context yfinance and EDGAR do not cover.
+
+**Agent prompt templates — loaded via `committee/prompts.py` (`{{token}}` substitution):**
+
+| File(s) | Used by |
+|---------|---------|
+| `analyst_opening.md`, `analyst_debate.md`, `analyst_closing.md`, `analyst_stance_reminder.md` | Bull/Bear analyst system prompts |
+| `_cot_framework.md`, `_cyclical_semiconductor_lens.md` | Shared partials composed into the analyst prompts |
+| `qual_instructions.md`, `risk_instructions.md`, `fact_checker_extract_verify.md` | Qual / Risk / Fact-Checker agents |
+| `chair_debate.md`, `chair_decision.md`, `chair_scoring_bands.md` | Committee Chair (debate scoring / decision memo) |
 
 ---
 
@@ -346,45 +359,53 @@ The Committee Chair reads the structured evidence bundle plus all five inputs vi
 investment-committee/
 ├── main.py                        # CLI entrypoint — ticker detection + argument parsing
 ├── workflow/                      # six-phase pipeline package
-│   ├── __init__.py                # public workflow API and compatibility facade
-│   ├── cache.py                   # research cache helpers
-│   ├── memo.py                    # memo composition helpers
-│   ├── _shared.py                 # compatibility re-exports
+│   ├── __init__.py                # default_context() DI factory + run_workflow()
+│   ├── context.py                 # WorkflowContext — injected dependency bundle
 │   ├── orchestrator.py            # six-phase pipeline orchestrator
 │   ├── research.py                # Phase 1 research + cache
-│   ├── debate.py                 # Phase 3 debate module
-│   ├── risk.py                   # Phase 4 risk review
+│   ├── debate.py                  # Phase 3 debate module
+│   ├── risk.py                    # Phase 4 risk review
 │   ├── verification.py            # Phase 5 fact check
-│   └── decision.py                # Phase 6 memo + report persistence
-├── config.py                      # loads settings.toml and prompt files
+│   ├── decision.py                # Phase 6 memo + report persistence
+│   ├── memo.py                    # memo composition helpers
+│   └── cache.py                   # research cache helpers
+├── config/                        # typed configuration
+│   ├── __init__.py                # Settings dataclass + lazy get_settings()
+│   ├── _settings.py               # settings.toml + background-file loaders
+│   └── llm.py / execution.py / portfolio.py   # per-domain loaders
 ├── settings.toml                  # all model and workflow configuration
-├── prompts/
-│   ├── bull.md                    # bull analyst persona
-│   ├── bear.md                    # bear analyst persona
-│   ├── risk.md                    # risk analyst persona
-│   └── common.md                  # optional shared background materials
+├── prompts/                       # personas (bull/bear/risk/common) + agent prompt templates
 ├── doc/
-│   └── evidence-surfacing.md       # evidence pipeline and analyst-facing surface
+│   └── evidence-surfacing.md      # evidence pipeline and analyst-facing surface
 ├── committee/
-│   ├── evidence.py                # EvidenceItem / EvidenceBundle core types
+│   ├── prompts.py                 # prompt loader (load / render / load_rendered)
+│   ├── evidence/                  # EvidenceItem / EvidenceBundle (models, freshness, fundamental, audit)
+│   ├── portfolio_policy.py        # policy gate engine
+│   ├── portfolio_policy_render.py # policy → Markdown summary
+│   ├── execution.py / asset_routing.py / market_metadata.py   # supporting domain logic
 │   ├── agents/
+│   │   ├── llm.py                 # OpenAI Agents SDK adapter (LLMRunner, build_agent, run_text)
 │   │   ├── _base.py               # AnalystAgent base class, shared types
-│   │   ├── bull.py                # BullAnalyst
-│   │   ├── bear.py                # BearAnalyst
-│   │   ├── risk.py                # RiskAnalyst
-│   │   ├── quant.py               # QuantAnalyst (Phase 1)
-│   │   ├── qual.py                # QualAnalyst (Phase 1)
-│   │   ├── fact_checker.py        # claim extraction + evidence verification (Phase 5)
+│   │   ├── bull.py / bear.py      # Bull / Bear analysts
+│   │   ├── risk.py                # RiskAnalyst (Phase 4)
+│   │   ├── quant.py / qual.py     # Quant / Qual analysts (Phase 1)
+│   │   ├── fact_checker.py        # claim extraction + verification (Phase 5)
 │   │   └── chair.py               # Committee Chair — scoring + Personal Action Memo (Phase 6)
 │   └── tools/
-│       ├── market_data.py         # DataFetcher — yfinance price/volume/peers
-│       ├── fundamentals.py        # QualDataFetcher — yfinance + SEC EDGAR 10-K / 10-Q / 8-K
+│       ├── market_data.py         # DataFetcher + get_ticker — yfinance boundary
+│       ├── http.py                # http_get — single requests boundary
+│       ├── fundamentals/          # QualDataFetcher — yfinance + SEC EDGAR 10-K / 10-Q / 8-K
+│       ├── sec_companyfacts.py    # SEC Company Facts evidence
+│       ├── alpha_vantage_news.py  # news sentiment
 │       ├── calculations.py        # pure indicator functions (RSI, MACD, VaR, CAPM …)
-│       ├── quant_reporter.py      # QuantReporter — builds quant Markdown report
-│       └── qual_reporter.py       # QualReporter — builds qual Markdown report
+│       ├── unit_normalizer.py     # currency / unit normalisation
+│       ├── quant_reporter/        # QuantReporter — compute (compute.py) + render mixins
+│       └── qual_reporter.py       # QualReporter + QualReportRenderer
 ├── results/                       # saved run reports (YYYYMMDD_HHMMSS.md)
 └── pyproject.toml
 ```
+
+The three big reporters/policy modules separate **compute/model** from **Markdown render**: `QuantReporter`/`QualReporter` hold computed state and delegate `build()` to a `*Renderer`, and `portfolio_policy.py` (gate engine) is split from `portfolio_policy_render.py`.
 
 ---
 
